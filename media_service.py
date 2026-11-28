@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -326,6 +327,64 @@ async def _translate_prompt_to_english(clean_prompt: str) -> str:
     return _fallback_translate_uz(clean_prompt)
 
 
+async def _upload_to_cloud_storage(image_bytes: bytes, filename: str, content_type: str) -> str | None:
+    """Optionally upload generated image bytes to Cloudinary or a custom upload URL."""
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    upload_preset = os.getenv("CLOUDINARY_UPLOAD_PRESET", "").strip()
+    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
+    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+
+    if cloud_name and (upload_preset or (api_key and api_secret)):
+        upload_url = f"https://api.cloudinary.com/v1_1/{cloud_name}/image/upload"
+        form_data: dict[str, str] = {"folder": os.getenv("CLOUDINARY_FOLDER", "leashai").strip() or "leashai"}
+        if upload_preset:
+            form_data["upload_preset"] = upload_preset
+        else:
+            ts = str(int(time.time()))
+            to_sign = f"folder={form_data['folder']}&timestamp={ts}{api_secret}"
+            form_data["timestamp"] = ts
+            form_data["api_key"] = api_key
+            form_data["signature"] = hashlib.sha1(to_sign.encode("utf-8")).hexdigest()
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    upload_url,
+                    data=form_data,
+                    files={"file": (filename, image_bytes, content_type)},
+                )
+            if resp.status_code == 200:
+                secure_url = (resp.json().get("secure_url") or "").strip()
+                if secure_url:
+                    return secure_url
+            logger.warning("[cloud_upload] Cloudinary status=%s body=%s", resp.status_code, resp.text[:160])
+        except Exception as exc:
+            logger.warning("[cloud_upload] Cloudinary error=%r", exc)
+
+    custom_upload_url = os.getenv("IMAGE_UPLOAD_WEBHOOK_URL", "").strip()
+    if custom_upload_url:
+        headers: dict[str, str] = {}
+        custom_token = os.getenv("IMAGE_UPLOAD_TOKEN", "").strip()
+        if custom_token:
+            headers["Authorization"] = f"Bearer {custom_token}"
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    custom_upload_url,
+                    headers=headers,
+                    files={"file": (filename, image_bytes, content_type)},
+                )
+            if resp.status_code in (200, 201):
+                url = (resp.json().get("url") or resp.json().get("secure_url") or "").strip()
+                if url:
+                    return url
+            logger.warning("[cloud_upload] Custom endpoint status=%s", resp.status_code)
+        except Exception as exc:
+            logger.warning("[cloud_upload] Custom endpoint error=%r", exc)
+
+    return None
+
+
 async def generate_image(
     prompt: str,
     aspect_ratio: str | None = None,
@@ -407,6 +466,9 @@ async def generate_image(
         file_path.write_bytes(resp.content)
 
     image_url = f"/api/media/images/{filename}"
+    cloud_url = await _upload_to_cloud_storage(resp.content, filename, content_type)
+    if cloud_url:
+        image_url = cloud_url
     logger.info(
         "[generate_image] endpoint=%s raw_prompt=%r translated_prompt=%r final_prompt=%r image_url=%s status_code=%s content_type=%s byte_len=%s",
         base_url,

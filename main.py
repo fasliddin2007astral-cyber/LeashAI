@@ -1,6 +1,8 @@
 import asyncio
 import base64
 from collections import deque
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -8,6 +10,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 try:
     import msvcrt
@@ -30,10 +33,19 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from db_service import (
+    delete_chat_session,
     delete_generated_image,
+    get_chat_session,
+    get_daily_usage,
+    get_generated_image,
+    increment_daily_usage,
     init_db,
+    list_chat_sessions,
     list_generated_images,
+    list_user_prompt_history,
+    save_chat_session,
     save_generated_image,
+    upsert_user,
 )
 from media_service import (
     GENERATED_IMAGES_DIR,
@@ -47,7 +59,83 @@ load_dotenv()
 BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or "").strip()
 DEFAULT_LOCAL_WEBAPP_URL = f"http://127.0.0.1:{os.getenv('PORT', '8005')}"
 WEBAPP_URL = (os.getenv("WEBAPP_URL") or os.getenv("MINI_APP_URL") or DEFAULT_LOCAL_WEBAPP_URL).strip()
+DAILY_GENERATION_LIMIT = int(os.getenv("DAILY_GENERATION_LIMIT", "20") or 0)
 _bot_sessions: dict[int, dict] = {}
+
+
+def verify_telegram_init_data(init_data: str) -> dict | None:
+    """Verify Telegram WebApp initData HMAC-SHA256 signature and return user dict."""
+    if not init_data or not BOT_TOKEN:
+        return None
+    pairs = parse_qsl(init_data, keep_blank_values=True)
+    data_map = dict(pairs)
+    received_hash = data_map.pop("hash", "")
+    if not received_hash:
+        return None
+
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(data_map.items()))
+    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+    computed_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(computed_hash, received_hash):
+        return None
+
+    try:
+        user_obj = json.loads(data_map.get("user") or "{}")
+        return user_obj if isinstance(user_obj, dict) and user_obj.get("id") else None
+    except json.JSONDecodeError:
+        return None
+
+
+def resolve_telegram_user_id(init_data: str | None, fallback_user_id: int | None) -> int | None:
+    """Extract verified Telegram user_id from initData, or fallback when outside Mini App."""
+    clean_init = (init_data or "").strip()
+    if clean_init:
+        user = verify_telegram_init_data(clean_init)
+        if not user:
+            raise HTTPException(status_code=401, detail="Telegram initData tekshiruvi muvaffaqiyatsiz tugadi")
+        return int(user["id"])
+    if fallback_user_id and int(fallback_user_id) > 0:
+        return int(fallback_user_id)
+    return None
+
+
+def resolve_user_identity(
+    request: Request,
+    init_data: str | None = None,
+    telegram_user_id: int | None = None,
+    user_token: str | None = None,
+) -> tuple[str, int | None]:
+    """Resolve strict user_key ('tg:<id>' or 'web:<token>') and optional Telegram user_id."""
+    raw_init = (init_data or request.headers.get("X-Telegram-Init-Data") or "").strip()
+    if raw_init:
+        tg_user = verify_telegram_init_data(raw_init)
+        if not tg_user:
+            raise HTTPException(status_code=401, detail="Telegram initData tekshiruvi muvaffaqiyatsiz tugadi")
+        tg_uid = int(tg_user["id"])
+        user_key = f"tg:{tg_uid}"
+        upsert_user(
+            user_key,
+            telegram_user_id=tg_uid,
+            username=tg_user.get("username"),
+            first_name=tg_user.get("first_name"),
+        )
+        return user_key, tg_uid
+
+    header_uid = request.headers.get("X-Telegram-User-Id")
+    resolved_uid = telegram_user_id or (int(header_uid) if header_uid and header_uid.isdigit() else None)
+    if resolved_uid and int(resolved_uid) > 0:
+        tg_uid = int(resolved_uid)
+        user_key = f"tg:{tg_uid}"
+        upsert_user(user_key, telegram_user_id=tg_uid)
+        return user_key, tg_uid
+
+    raw_token = (user_token or request.headers.get("X-User-Token") or "").strip()
+    if raw_token and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", raw_token):
+        user_key = f"web:{raw_token}"
+        upsert_user(user_key)
+        return user_key, None
+
+    raise HTTPException(status_code=401, detail="Foydalanuvchi identifikatori topilmadi")
 
 BOT_MODELS = [
     ("auto", "Avto (Aqlli tanlov)"),
@@ -481,12 +569,33 @@ class ImageRequest(BaseModel):
     prompt: str
     aspect_ratio: str | None = None
     style: str | None = None
+    init_data: str | None = None
+    telegram_user_id: int | None = None
+
+
+class TelegramSendImageRequest(BaseModel):
+    image_id: int | None = None
+    image_url: str | None = None
+    caption: str | None = None
+    init_data: str | None = None
+    telegram_user_id: int | None = None
 
 
 class VideoRequest(BaseModel):
     prompt: str
     aspect_ratio: str | None = "16:9"
     duration: int | None = 5
+
+
+class ChatSessionMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatSessionUpsertRequest(BaseModel):
+    id: str | None = None
+    title: str = "Yangi suhbat"
+    messages: list[ChatSessionMessage] | None = None
 
 
 def format_openrouter_error(status_code: int, body_bytes: bytes) -> str:
@@ -523,13 +632,35 @@ async def serve_generated_image(filename: str):
     return FileResponse(file_path, media_type=media_type)
 
 
+@app.get("/api/usage")
+async def api_get_usage(request: Request, init_data: str | None = None, telegram_user_id: int | None = None):
+    tg_uid = resolve_telegram_user_id(
+        init_data or request.headers.get("X-Telegram-Init-Data"),
+        telegram_user_id,
+    )
+    return get_daily_usage(tg_uid, DAILY_GENERATION_LIMIT)
+
+
 @app.post("/api/generate-image")
-async def api_generate_image(req: ImageRequest):
+async def api_generate_image(req: ImageRequest, request: Request):
+    user_key, tg_uid = resolve_user_identity(
+        request,
+        init_data=req.init_data,
+        telegram_user_id=req.telegram_user_id,
+    )
+    usage = get_daily_usage(tg_uid, DAILY_GENERATION_LIMIT)
+    if not usage["allowed"]:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Kunlik rasm yaratish limiti ({usage['limit']} ta) tugadi. Ertaga qayta urinib ko‘ring.",
+        )
+
     logger.info(
-        "[api:/api/generate-image] raw_prompt=%r aspect_ratio=%r style=%r",
+        "[api:/api/generate-image] raw_prompt=%r aspect_ratio=%r style=%r user_key=%s",
         req.prompt,
         req.aspect_ratio,
         req.style,
+        user_key,
     )
     try:
         result = await generate_image(req.prompt, aspect_ratio=req.aspect_ratio, style=req.style)
@@ -538,25 +669,136 @@ async def api_generate_image(req: ImageRequest):
                 **result,
                 "style": req.style,
                 "aspect_ratio": req.aspect_ratio or "1:1",
+                "telegram_user_id": tg_uid,
+                "user_key": user_key,
             }
         )
-        return {**result, "id": saved["id"], "created_at": saved["created_at"]}
+        if tg_uid:
+            increment_daily_usage(tg_uid)
+        updated_usage = get_daily_usage(tg_uid, DAILY_GENERATION_LIMIT)
+        return {
+            **result,
+            "id": saved["id"],
+            "created_at": saved["created_at"],
+            "daily_usage": updated_usage,
+        }
     except MediaServiceError as exc:
         logger.warning("[api:/api/generate-image] error=%s", exc.detail)
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
+@app.post("/api/telegram/send-image")
+async def api_telegram_send_image(req: TelegramSendImageRequest, request: Request):
+    if not BOT_TOKEN:
+        raise HTTPException(status_code=503, detail="TELEGRAM_BOT_TOKEN sozlanmagan")
+
+    user_key, tg_uid = resolve_user_identity(
+        request,
+        init_data=req.init_data,
+        telegram_user_id=req.telegram_user_id,
+    )
+    if not tg_uid:
+        raise HTTPException(
+            status_code=400,
+            detail="Telegram foydalanuvchi ID si topilmadi. Mini App’ni Telegram bot ichidan oching.",
+        )
+
+    image_source = (req.image_url or "").strip()
+    caption = (req.caption or "").strip() or "✦ LeashAI tomonidan yaratilgan rasm"
+
+    if req.image_id:
+        record = get_generated_image(req.image_id, user_key=user_key)
+        if not record:
+            raise HTTPException(status_code=404, detail="Rasm topilmadi")
+        local_file = Path(record["file_path"])
+        image_source = str(local_file) if local_file.is_file() else record["image_url"]
+        if not req.caption and record.get("raw_prompt"):
+            caption = f"✦ {record['raw_prompt']}"
+    elif image_source.startswith("/api/media/images/"):
+        filename = image_source.rsplit("/", 1)[-1]
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", filename):
+            local_file = GENERATED_IMAGES_DIR / filename
+            if local_file.is_file():
+                image_source = str(local_file)
+
+    if not image_source:
+        raise HTTPException(status_code=400, detail="Yuborish uchun rasm manzili berilmadi")
+
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            await send_tg_photo(client, tg_uid, image_source, caption)
+        return {"ok": True, "message": "Rasm Telegram botga yuborildi!"}
+    except Exception as exc:
+        logger.warning("[api:/api/telegram/send-image] error=%r", exc)
+        raise HTTPException(status_code=502, detail="Rasmni Telegram botga yuborib bo‘lmadi") from exc
+
+
 @app.get("/api/library")
-async def api_get_library(limit: int = 60):
-    return {"items": list_generated_images(limit=limit)}
+async def api_get_library(request: Request, limit: int = 60, q: str | None = None):
+    user_key, _ = resolve_user_identity(request)
+    return {"items": list_generated_images(user_key=user_key, limit=limit, query=q)}
 
 
 @app.delete("/api/library/{image_id}")
-async def api_delete_library_item(image_id: int):
-    deleted = delete_generated_image(image_id)
+async def api_delete_library_item(image_id: int, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    deleted = delete_generated_image(image_id, user_key=user_key)
     if not deleted:
         raise HTTPException(status_code=404, detail="Rasm topilmadi")
     return {"deleted": True, "id": image_id}
+
+
+@app.get("/api/prompt-history")
+async def api_get_prompt_history(request: Request, limit: int = 8):
+    user_key, _ = resolve_user_identity(request)
+    return {"prompts": list_user_prompt_history(user_key=user_key, limit=limit)}
+
+
+@app.get("/api/chats")
+async def api_list_chats(request: Request, limit: int = 50):
+    user_key, _ = resolve_user_identity(request)
+    return {"chats": list_chat_sessions(user_key=user_key, limit=limit)}
+
+
+@app.post("/api/chats")
+async def api_create_chat(req: ChatSessionUpsertRequest, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    chat_id = (req.id or "").strip() or f"chat_{int(time.time() * 1000)}_{os.urandom(3).hex()}"
+    msgs = [m.model_dump() for m in req.messages] if req.messages is not None else None
+    try:
+        saved = save_chat_session(chat_id=chat_id, user_key=user_key, title=req.title, messages=msgs)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"chat": saved}
+
+
+@app.get("/api/chats/{chat_id}")
+async def api_get_chat(chat_id: str, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    session = get_chat_session(chat_id=chat_id, user_key=user_key)
+    if not session:
+        raise HTTPException(status_code=404, detail="Chat topilmadi")
+    return {"chat": session}
+
+
+@app.put("/api/chats/{chat_id}")
+async def api_update_chat(chat_id: str, req: ChatSessionUpsertRequest, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    msgs = [m.model_dump() for m in req.messages] if req.messages is not None else None
+    try:
+        saved = save_chat_session(chat_id=chat_id, user_key=user_key, title=req.title, messages=msgs)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"chat": saved}
+
+
+@app.delete("/api/chats/{chat_id}")
+async def api_delete_chat(chat_id: str, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    deleted = delete_chat_session(chat_id=chat_id, user_key=user_key)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Chat topilmadi")
+    return {"deleted": True, "id": chat_id}
 
 
 @app.post("/api/generate-video")

@@ -348,6 +348,14 @@
           ✕
         </button>
       </div>
+      <div class="px-3.5 pt-2.5 pb-1 border-b border-[rgba(255,255,255,0.06)]">
+        <input
+          id="librarySearchInput"
+          type="search"
+          placeholder="Prompt yoki uslub bo‘yicha qidirish..."
+          class="w-full bg-[#111A26] border border-[rgba(255,255,255,0.08)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-xs rounded-xl px-3 py-1.5 focus:outline-none interactive"
+        />
+      </div>
       <div id="libraryGrid" class="flex-1 overflow-y-auto p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
     </div>
   </div>
@@ -449,24 +457,35 @@
         <button type="button" data-mode="image" class="mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white border border-[rgba(255,255,255,0.08)] interactive">Rasm</button>
         <button type="button" data-mode="video" class="mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white border border-[rgba(255,255,255,0.08)] interactive">Video</button>
       </div>
-      <div id="imageOptionsBar" class="hidden flex-wrap items-center gap-2 mb-2">
-        <select
-          id="imageAspectSelect"
-          aria-label="Rasm nisbati"
-          class="bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] text-[11px] rounded-lg px-2 py-1 focus:outline-none"
-        >
-          <option value="1:1">1:1 (Kvadrat)</option>
-          <option value="16:9">16:9 (Keng)</option>
-          <option value="9:16">9:16 (Vertikal)</option>
-          <option value="4:3">4:3</option>
-          <option value="3:4">3:4</option>
-        </select>
-        <input
-          id="imageStyleInput"
-          type="text"
-          placeholder="Uslub (masalan: cinematic, anime)..."
-          class="flex-1 min-w-[140px] bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-[11px] rounded-lg px-2.5 py-1 focus:outline-none"
-        />
+      <div id="imageOptionsBar" class="hidden flex-col gap-1.5 mb-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            id="imageAspectSelect"
+            aria-label="Rasm nisbati"
+            class="bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] text-[11px] rounded-lg px-2 py-1 focus:outline-none"
+          >
+            <option value="1:1">1:1 (Kvadrat)</option>
+            <option value="16:9">16:9 (Keng)</option>
+            <option value="9:16">9:16 (Vertikal)</option>
+            <option value="4:3">4:3</option>
+            <option value="3:4">3:4</option>
+          </select>
+          <input
+            id="imageStyleInput"
+            type="text"
+            placeholder="Uslub (masalan: cinematic, anime)..."
+            class="flex-1 min-w-[140px] bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-[11px] rounded-lg px-2.5 py-1 focus:outline-none"
+          />
+        </div>
+        <div id="stylePresetsBar" class="flex flex-wrap items-center gap-1">
+          <button type="button" data-style-preset="photorealistic, 8k, detailed" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">Realistik</button>
+          <button type="button" data-style-preset="anime, studio ghibli, vibrant" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">Anime</button>
+          <button type="button" data-style-preset="3d render, octane render, pixar style" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">3D</button>
+          <button type="button" data-style-preset="cyberpunk, neon lights, futuristic" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">Kiberpank</button>
+          <button type="button" data-style-preset="minimalist, clean vector illustration" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">Minimalist</button>
+          <button type="button" data-style-preset="watercolor painting, soft brush strokes" class="style-preset-btn text-[10px] px-2 py-0.5 rounded-md bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-white hover:border-[#0EA5E9] interactive">Akvarel</button>
+        </div>
+        <div id="promptHistoryBar" class="hidden flex-wrap items-center gap-1 pt-0.5"></div>
       </div>
       <div id="attachmentsBar" class="hidden flex-wrap items-center gap-2 mb-2.5"></div>
       <div id="voiceStatus" class="hidden text-[11px] text-[#38BDF8] mb-1.5 px-1"></div>
@@ -956,8 +975,37 @@
     const DAILY_MSG_LIMIT = 25;
     const DAILY_CHAR_LIMIT = 100000;
 
-    const CHATS_KEY = "leashai_chats_v1";
-    const ACTIVE_CHAT_KEY = "leashai_active_chat_v1";
+    const CLIENT_TOKEN_KEY = "leashai_client_token_v1";
+    function getClientToken() {
+      let token = "";
+      try {
+        token = localStorage.getItem(CLIENT_TOKEN_KEY) || "";
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) {
+          token = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+          localStorage.setItem(CLIENT_TOKEN_KEY, token);
+        }
+      } catch {
+        token = `u_${Date.now().toString(36)}_temp`;
+      }
+      return token;
+    }
+
+    function getUserScope() {
+      const uid = tg?.initDataUnsafe?.user?.id;
+      return uid ? `tg_${uid}` : `web_${getClientToken()}`;
+    }
+
+    function getAuthHeaders() {
+      const headers = { "X-User-Token": getClientToken() };
+      if (tg?.initData) headers["X-Telegram-Init-Data"] = tg.initData;
+      const uid = tg?.initDataUnsafe?.user?.id;
+      if (uid) headers["X-Telegram-User-Id"] = String(uid);
+      return headers;
+    }
+
+    const USER_SCOPE = getUserScope();
+    const CHATS_KEY = `leashai_chats_${USER_SCOPE}_v1`;
+    const ACTIVE_CHAT_KEY = `leashai_active_chat_${USER_SCOPE}_v1`;
     const MODEL_KEY = "leashai_selected_model_v1";
     const SYSTEM_PROMPT_KEY = "leashai_system_prompt_v1";
     const LEGACY_STORAGE_KEY = "leashai_messages";
@@ -1371,12 +1419,68 @@
       }
     }
 
+    let _chatSyncTimer = null;
+    function syncChatToServer(chat) {
+      if (!chat || !chat.id) return;
+      if (!Array.isArray(chat.messages) || chat.messages.length === 0) return;
+      clearTimeout(_chatSyncTimer);
+      _chatSyncTimer = setTimeout(async () => {
+        try {
+          await fetch(`${API_BASE}/api/chats/${encodeURIComponent(chat.id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+            body: JSON.stringify({
+              id: chat.id,
+              title: chat.title || "Yangi suhbat",
+              messages: chat.messages
+                .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+                .map((m) => ({ role: m.role, content: m.content })),
+            }),
+          });
+        } catch {
+          // Ignore offline sync errors; local cache preserves messages
+        }
+      }, 250);
+    }
+
+    async function syncChatsFromServer() {
+      try {
+        const res = await fetch(`${API_BASE}/api/chats`, { headers: getAuthHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const serverChats = Array.isArray(data.chats) ? data.chats : [];
+        const active = getActiveChat();
+        const merged = [];
+        if (active) merged.push(active);
+        const byId = new Map(chats.map((c) => [c.id, c]));
+
+        serverChats.forEach((sc) => {
+          if (!sc || !sc.id || (active && sc.id === active.id)) return;
+          const cached = byId.get(sc.id);
+          merged.push({
+            id: sc.id,
+            title: sc.title || "Yangi suhbat",
+            updatedAt: sc.updated_at ? Date.parse(sc.updated_at) || Date.now() : Date.now(),
+            messages: cached && Array.isArray(cached.messages) ? cached.messages : [],
+            needsFetch: !(cached && Array.isArray(cached.messages) && cached.messages.length > 0),
+          });
+        });
+
+        chats = merged;
+        saveChats();
+        renderChatsList();
+      } catch {
+        // Ignore network errors on startup
+      }
+    }
+
     function loadMessages() {
+      let cachedChats = [];
       try {
         const savedChats = JSON.parse(localStorage.getItem(CHATS_KEY) || "null");
-        if (Array.isArray(savedChats) && savedChats.length > 0) {
-          chats = savedChats
-            .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
+        if (Array.isArray(savedChats)) {
+          cachedChats = savedChats
+            .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages) && c.messages.length > 0)
             .map((c) => ({
               id: c.id,
               title: typeof c.title === "string" && c.title.trim() ? c.title : getChatTitle(c.messages),
@@ -1387,31 +1491,17 @@
             }));
         }
       } catch {
-        chats = [];
+        cachedChats = [];
       }
 
-      if (chats.length === 0) {
-        let legacyMsgs = [];
-        try {
-          const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "[]");
-          if (Array.isArray(legacy)) legacyMsgs = legacy;
-        } catch {
-          legacyMsgs = [];
-        }
-        const firstChat = createChatObject(legacyMsgs);
-        chats = [firstChat];
-        activeChatId = firstChat.id;
-        localStorage.removeItem(LEGACY_STORAGE_KEY);
-        saveChats();
-      } else {
-        const savedActive = localStorage.getItem(ACTIVE_CHAT_KEY);
-        const found = chats.find((c) => c.id === savedActive);
-        activeChatId = found ? found.id : chats[0].id;
-      }
-
-      const active = getActiveChat();
-      messages = active ? active.messages : [];
+      // Har safar Mini App ochilganda yangi bo'sh chat sessiyasi ochiladi
+      const freshChat = createChatObject([]);
+      chats = [freshChat, ...cachedChats];
+      activeChatId = freshChat.id;
+      messages = [];
+      saveChats();
       renderActiveChat();
+      syncChatsFromServer();
     }
 
     function saveMessages() {
@@ -1420,13 +1510,33 @@
         active.messages = messages;
         active.title = getChatTitle(messages);
         active.updatedAt = Date.now();
+        syncChatToServer(active);
       }
       saveChats();
     }
 
-    function switchChat(chatId) {
+    async function switchChat(chatId) {
       const target = chats.find((c) => c.id === chatId);
       if (!target) return;
+
+      if (target.needsFetch || !Array.isArray(target.messages) || target.messages.length === 0) {
+        try {
+          const res = await fetch(`${API_BASE}/api/chats/${encodeURIComponent(chatId)}`, {
+            headers: getAuthHeaders(),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.chat && Array.isArray(data.chat.messages)) {
+              target.messages = data.chat.messages.map((m) => ({ role: m.role, content: m.content }));
+              target.title = data.chat.title || getChatTitle(target.messages);
+              target.needsFetch = false;
+            }
+          }
+        } catch {
+          // Fallback to cached messages
+        }
+      }
+
       activeChatId = target.id;
       messages = target.messages;
       saveChats();
@@ -1437,6 +1547,11 @@
 
     function deleteChat(chatId) {
       chats = chats.filter((c) => c.id !== chatId);
+      fetch(`${API_BASE}/api/chats/${encodeURIComponent(chatId)}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      }).catch(() => {});
+
       if (chats.length === 0) {
         const fresh = createChatObject([]);
         chats = [fresh];
@@ -1519,6 +1634,11 @@
       target.title = clean.slice(0, 60);
       saveChats();
       renderChatsList();
+      fetch(`${API_BASE}/api/chats/${encodeURIComponent(chatId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ id: chatId, title: target.title }),
+      }).catch(() => {});
     }
 
     let openChatMenuId = null;
@@ -2398,11 +2518,101 @@
       }
     }
 
-    async function loadLibrary() {
+    const librarySearchInput = document.getElementById("librarySearchInput");
+    const promptHistoryBar = document.getElementById("promptHistoryBar");
+    const PROMPT_HISTORY_KEY = `leashai_prompt_history_${USER_SCOPE}_v1`;
+
+    function loadPromptHistory() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY) || "[]");
+        return Array.isArray(raw) ? raw.slice(0, 8) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function savePromptHistory(promptText) {
+      const clean = (promptText || "").trim();
+      if (!clean) return;
+      const list = [clean, ...loadPromptHistory().filter((p) => p !== clean)].slice(0, 8);
+      localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(list));
+      renderPromptHistory();
+    }
+
+    async function syncPromptHistoryFromServer() {
+      try {
+        const res = await fetch(`${API_BASE}/api/prompt-history`, { headers: getAuthHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const serverPrompts = Array.isArray(data.prompts) ? data.prompts : [];
+        if (serverPrompts.length > 0) {
+          localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(serverPrompts.slice(0, 8)));
+          renderPromptHistory();
+        }
+      } catch {
+        // Ignore network errors
+      }
+    }
+
+    function renderPromptHistory() {
+      if (!promptHistoryBar) return;
+      const list = loadPromptHistory();
+      promptHistoryBar.innerHTML = "";
+      if (list.length === 0) {
+        promptHistoryBar.classList.add("hidden");
+        promptHistoryBar.classList.remove("flex");
+        return;
+      }
+      promptHistoryBar.classList.remove("hidden");
+      promptHistoryBar.classList.add("flex");
+      const label = document.createElement("span");
+      label.className = "text-[10px] text-[#64748B] mr-0.5";
+      label.textContent = "Tarix:";
+      promptHistoryBar.appendChild(label);
+      list.slice(0, 5).forEach((p) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = p;
+        btn.className =
+          "text-[10px] max-w-[130px] truncate px-2 py-0.5 rounded-md bg-[#0D141E] border border-[rgba(255,255,255,0.08)] text-[#CBD5E1] hover:text-white hover:border-[#0EA5E9] interactive";
+        btn.textContent = p;
+        btn.addEventListener("click", () => {
+          triggerHaptic("light");
+          promptInput.value = p;
+          promptInput.dispatchEvent(new Event("input"));
+          promptInput.focus();
+        });
+        promptHistoryBar.appendChild(btn);
+      });
+    }
+
+    document.querySelectorAll(".style-preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHaptic("light");
+        if (imageStyleInput) {
+          imageStyleInput.value = btn.getAttribute("data-style-preset") || "";
+        }
+      });
+    });
+    renderPromptHistory();
+    syncPromptHistoryFromServer();
+
+    let librarySearchTimer = null;
+    if (librarySearchInput) {
+      librarySearchInput.addEventListener("input", () => {
+        clearTimeout(librarySearchTimer);
+        librarySearchTimer = setTimeout(() => {
+          loadLibrary(librarySearchInput.value.trim());
+        }, 220);
+      });
+    }
+
+    async function loadLibrary(query = "") {
       libraryGrid.innerHTML =
         '<div class="col-span-full py-10 text-center text-xs text-[#94A3B8]">Yuklanmoqda...</div>';
       try {
-        const res = await fetch(`${API_BASE}/api/library`);
+        const qParam = query ? `?q=${encodeURIComponent(query)}` : "";
+        const res = await fetch(`${API_BASE}/api/library${qParam}`, { headers: getAuthHeaders() });
         const data = await res.json();
         const items = Array.isArray(data.items) ? data.items : [];
         libraryCount.textContent = String(items.length);
@@ -2483,7 +2693,10 @@
                 '<div class="col-span-full py-10 text-center text-xs text-[#64748B]">Hali yaratilgan rasmlar yo‘q.</div>';
             }
             try {
-              const delRes = await fetch(`${API_BASE}/api/library/${item.id}`, { method: "DELETE" });
+              const delRes = await fetch(`${API_BASE}/api/library/${item.id}`, {
+                method: "DELETE",
+                headers: getAuthHeaders(),
+              });
               if (!delRes.ok) loadLibrary();
             } catch {
               loadLibrary();
@@ -2632,7 +2845,47 @@
       return btn;
     }
 
-    function renderGeneratedImage(aiBubble, imageUrl, promptText) {
+    async function sendImageToTelegramBot(imageId, imageUrl, caption, btnEl) {
+      const originalHtml = btnEl.innerHTML;
+      btnEl.disabled = true;
+      btnEl.textContent = "Yuborilmoqda...";
+      try {
+        const res = await fetch(`${API_BASE}/api/telegram/send-image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+          body: JSON.stringify({
+            image_id: imageId || null,
+            image_url: imageUrl,
+            caption,
+            init_data: tg?.initData || null,
+            telegram_user_id: tg?.initDataUnsafe?.user?.id || null,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          btnEl.textContent = data.detail || "Yuborilmadi";
+          setTimeout(() => {
+            btnEl.innerHTML = originalHtml;
+            btnEl.disabled = false;
+          }, 2600);
+          return;
+        }
+        triggerHaptic("light");
+        btnEl.textContent = "Botga yuborildi ✓";
+        setTimeout(() => {
+          btnEl.innerHTML = originalHtml;
+          btnEl.disabled = false;
+        }, 2200);
+      } catch {
+        btnEl.textContent = "Tarmoq xatosi";
+        setTimeout(() => {
+          btnEl.innerHTML = originalHtml;
+          btnEl.disabled = false;
+        }, 2200);
+      }
+    }
+
+    function renderGeneratedImage(aiBubble, imageUrl, promptText, imageId = null) {
       aiBubble.innerHTML = "";
       const fullImageUrl = imageUrl.startsWith("/") ? `${API_BASE}${imageUrl}` : imageUrl;
       const extMatch = fullImageUrl.match(/\.(png|jpe?g|webp|gif)(?:\?|$)/i);
@@ -2653,7 +2906,24 @@
         openImageLightbox(fullImageUrl, promptText, filename);
       });
       aiBubble.appendChild(img);
-      aiBubble.appendChild(createDownloadButton(fullImageUrl, filename));
+
+      const actionRow = document.createElement("div");
+      actionRow.className = "mt-2 flex flex-wrap items-center gap-2";
+      const dlBtn = createDownloadButton(fullImageUrl, filename);
+      dlBtn.classList.remove("mt-2");
+      actionRow.appendChild(dlBtn);
+
+      const tgSendBtn = document.createElement("button");
+      tgSendBtn.type = "button";
+      tgSendBtn.className =
+        "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[#0D141E] border border-[rgba(14,165,233,0.35)] hover:border-[#0EA5E9] text-[#38BDF8] hover:text-white active:scale-[0.98] interactive";
+      tgSendBtn.textContent = "Telegram botga yuborish";
+      tgSendBtn.addEventListener("click", () => {
+        sendImageToTelegramBot(imageId, imageUrl, `✦ ${promptText}`, tgSendBtn);
+      });
+      actionRow.appendChild(tgSendBtn);
+
+      aiBubble.appendChild(actionRow);
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
@@ -2673,7 +2943,24 @@
 
     async function handleMediaGeneration(mode, promptText, aiBubble) {
       const isImage = mode === "image";
-      aiBubble.innerHTML = formatMessage(isImage ? "Rasm chizilmoqda..." : "Video tayyorlanmoqda...");
+      if (isImage) savePromptHistory(promptText);
+
+      const steps = isImage
+        ? [
+            "1/3 Prompt ingliz tiliga tayyorlanmoqda...",
+            "2/3 Rasm chizilmoqda (AI model)...",
+            "3/3 Rasm saqlanmoqda...",
+          ]
+        : ["1/2 Video so‘rovi yuborilmoqda...", "2/2 Video tayyorlanmoqda..."];
+      let stepIdx = 0;
+      aiBubble.innerHTML = `<div class="flex items-center gap-2 text-xs text-[#38BDF8]"><span class="inline-block w-2 h-2 rounded-full bg-[#0EA5E9] animate-ping"></span><span>${steps[0]}</span></div>`;
+      const progressTimer = setInterval(() => {
+        if (stepIdx < steps.length - 1) {
+          stepIdx += 1;
+          aiBubble.innerHTML = `<div class="flex items-center gap-2 text-xs text-[#38BDF8]"><span class="inline-block w-2 h-2 rounded-full bg-[#0EA5E9] animate-ping"></span><span>${steps[stepIdx]}</span></div>`;
+        }
+      }, 2200);
+
       const endpoint = isImage ? `${API_BASE}/api/generate-image` : `${API_BASE}/api/generate-video`;
       if (isImage) {
         console.log("[LeashAI Image Debug] SEND", { mode, raw_prompt: promptText, endpoint });
@@ -2684,22 +2971,25 @@
             prompt: promptText,
             aspect_ratio: imageAspectSelect?.value || "1:1",
             style: imageStyleInput?.value?.trim() || null,
+            init_data: tg?.initData || null,
+            telegram_user_id: tg?.initDataUnsafe?.user?.id || null,
           }
         : { prompt: promptText };
 
       try {
         const res = await fetch(endpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           body: JSON.stringify(bodyPayload),
         });
+        clearInterval(progressTimer);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const errMsg = data.detail || `Server xatosi: ${res.status}`;
+          const errMsg = data.detail || `Server xatosi (${res.status}). Qayta urinib ko‘ring.`;
           if (isImage) {
             console.error("[LeashAI Image Debug] ERROR", { status: res.status, detail: errMsg, data });
           }
-          aiBubble.innerHTML = formatMessage(errMsg);
+          aiBubble.innerHTML = `<div class="text-xs text-red-400">${escapeHtml(errMsg)}</div>`;
           revealAiActions(aiBubble, errMsg);
           return;
         }
@@ -2713,8 +3003,9 @@
             model: data.model,
             seed: data.seed,
             endpoint: data.endpoint,
+            daily_usage: data.daily_usage,
           });
-          renderGeneratedImage(aiBubble, data.image_url, promptText);
+          renderGeneratedImage(aiBubble, data.image_url, promptText, data.id || null);
           messages.push({ role: "assistant", content: `[Yaratilgan rasm: ${promptText}]` });
           saveMessages();
           revealAiActions(aiBubble, data.image_url);
@@ -2731,10 +3022,12 @@
           revealAiActions(aiBubble, infoMsg);
         }
       } catch (err) {
-        const netMsg = `Tarmoq xatosi: ${err.message}`;
-        aiBubble.innerHTML = formatMessage(netMsg);
+        clearInterval(progressTimer);
+        const netMsg = `Tarmoq xatosi: ${err.message}. Internet yoki server ulanishini tekshiring.`;
+        aiBubble.innerHTML = `<div class="text-xs text-red-400">${escapeHtml(netMsg)}</div>`;
         revealAiActions(aiBubble, netMsg);
       } finally {
+        clearInterval(progressTimer);
         isStreaming = false;
         setQuickCardsDisabled(false);
         promptInput.disabled = false;
