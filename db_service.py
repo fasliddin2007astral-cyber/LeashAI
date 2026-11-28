@@ -134,149 +134,153 @@ def _create_index_safe(cur: Any, backend: BackendType, sql: str) -> None:
         cur.execute(sql)
 
 
+def _init_db_on_conn(conn: Any, backend: BackendType) -> None:
+    if backend == "postgres":
+        id_col = "SERIAL PRIMARY KEY"
+        key_col = "TEXT"
+        url_col = "TEXT"
+        ts_col = "TEXT"
+    elif backend == "mysql":
+        id_col = "BIGINT AUTO_INCREMENT PRIMARY KEY"
+        key_col = "VARCHAR(191)"
+        url_col = "VARCHAR(512)"
+        ts_col = "VARCHAR(64)"
+    else:
+        id_col = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        key_col = "TEXT"
+        url_col = "TEXT"
+        ts_col = "TEXT"
+
+    cur = conn.cursor()
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS users (
+            user_key {key_col} PRIMARY KEY,
+            telegram_user_id {ts_col},
+            username {key_col},
+            first_name {key_col},
+            display_name {key_col},
+            memory_notes TEXT,
+            created_at {ts_col} NOT NULL,
+            updated_at {ts_col} NOT NULL
+        )
+        """
+    )
+    if backend == "sqlite":
+        u_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
+        if "display_name" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+        if "memory_notes" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
+    elif backend == "postgres":
+        cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT")
+        cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_notes TEXT")
+    else:
+        cur.execute(
+            "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'users'"
+        )
+        u_cols = {r["col"] for r in cur.fetchall()}
+        if "display_name" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN display_name VARCHAR(191)")
+        if "memory_notes" not in u_cols:
+            cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
+
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+            id {key_col} PRIMARY KEY,
+            user_key {key_col} NOT NULL,
+            title {key_col} NOT NULL,
+            created_at {ts_col} NOT NULL,
+            updated_at {ts_col} NOT NULL
+        )
+        """
+    )
+    _create_index_safe(
+        cur,
+        backend,
+        "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions (user_key, updated_at)",
+    )
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS chat_messages (
+            id {id_col},
+            chat_id {key_col} NOT NULL,
+            user_key {key_col} NOT NULL,
+            role {ts_col} NOT NULL,
+            content TEXT NOT NULL,
+            created_at {ts_col} NOT NULL
+        )
+        """
+    )
+    _create_index_safe(
+        cur,
+        backend,
+        "CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages (chat_id, id)",
+    )
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS generated_images (
+            id {id_col},
+            raw_prompt TEXT NOT NULL,
+            translated_prompt TEXT NOT NULL,
+            final_prompt TEXT NOT NULL,
+            style {key_col},
+            aspect_ratio {ts_col},
+            seed BIGINT,
+            model {key_col} NOT NULL,
+            image_url {url_col} NOT NULL UNIQUE,
+            file_path TEXT NOT NULL,
+            telegram_user_id {ts_col},
+            user_key {key_col},
+            created_at {ts_col} NOT NULL
+        )
+        """
+    )
+    if backend == "sqlite":
+        cols = {r["name"] for r in cur.execute("PRAGMA table_info(generated_images)").fetchall()}
+        if "telegram_user_id" not in cols:
+            cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id TEXT")
+        if "user_key" not in cols:
+            cur.execute("ALTER TABLE generated_images ADD COLUMN user_key TEXT")
+    elif backend == "postgres":
+        cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS telegram_user_id TEXT")
+        cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS user_key TEXT")
+    else:
+        cur.execute(
+            "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'generated_images'"
+        )
+        cols = {r["col"] for r in cur.fetchall()}
+        if "telegram_user_id" not in cols:
+            cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id VARCHAR(64)")
+        if "user_key" not in cols:
+            cur.execute("ALTER TABLE generated_images ADD COLUMN user_key VARCHAR(191)")
+
+    _create_index_safe(
+        cur,
+        backend,
+        "CREATE INDEX IF NOT EXISTS idx_generated_images_user ON generated_images (user_key, id)",
+    )
+    cur.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS daily_usage (
+            telegram_user_id {ts_col} NOT NULL,
+            usage_date {ts_col} NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (telegram_user_id, usage_date)
+        )
+        """
+    )
+    conn.commit()
+
+
 def init_db() -> None:
     """Create required tables and run safe column migrations if needed."""
     global _DB_INITIALIZED
     backend = _db_backend()
     try:
-        with _get_conn() as (conn, backend):
-        if backend == "postgres":
-            id_col = "SERIAL PRIMARY KEY"
-            key_col = "TEXT"
-            url_col = "TEXT"
-            ts_col = "TEXT"
-        elif backend == "mysql":
-            id_col = "BIGINT AUTO_INCREMENT PRIMARY KEY"
-            key_col = "VARCHAR(191)"
-            url_col = "VARCHAR(512)"
-            ts_col = "VARCHAR(64)"
-        else:
-            id_col = "INTEGER PRIMARY KEY AUTOINCREMENT"
-            key_col = "TEXT"
-            url_col = "TEXT"
-            ts_col = "TEXT"
-
-        cur = conn.cursor()
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS users (
-                user_key {key_col} PRIMARY KEY,
-                telegram_user_id {ts_col},
-                username {key_col},
-                first_name {key_col},
-                display_name {key_col},
-                memory_notes TEXT,
-                created_at {ts_col} NOT NULL,
-                updated_at {ts_col} NOT NULL
-            )
-            """
-        )
-        if backend == "sqlite":
-            u_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
-            if "display_name" not in u_cols:
-                cur.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
-            if "memory_notes" not in u_cols:
-                cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
-        elif backend == "postgres":
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT")
-            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_notes TEXT")
-        else:
-            cur.execute(
-                "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'users'"
-            )
-            u_cols = {r["col"] for r in cur.fetchall()}
-            if "display_name" not in u_cols:
-                cur.execute("ALTER TABLE users ADD COLUMN display_name VARCHAR(191)")
-            if "memory_notes" not in u_cols:
-                cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
-
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS chat_sessions (
-                id {key_col} PRIMARY KEY,
-                user_key {key_col} NOT NULL,
-                title {key_col} NOT NULL,
-                created_at {ts_col} NOT NULL,
-                updated_at {ts_col} NOT NULL
-            )
-            """
-        )
-        _create_index_safe(
-            cur,
-            backend,
-            "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions (user_key, updated_at)",
-        )
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id {id_col},
-                chat_id {key_col} NOT NULL,
-                user_key {key_col} NOT NULL,
-                role {ts_col} NOT NULL,
-                content TEXT NOT NULL,
-                created_at {ts_col} NOT NULL
-            )
-            """
-        )
-        _create_index_safe(
-            cur,
-            backend,
-            "CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages (chat_id, id)",
-        )
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS generated_images (
-                id {id_col},
-                raw_prompt TEXT NOT NULL,
-                translated_prompt TEXT NOT NULL,
-                final_prompt TEXT NOT NULL,
-                style {key_col},
-                aspect_ratio {ts_col},
-                seed BIGINT,
-                model {key_col} NOT NULL,
-                image_url {url_col} NOT NULL UNIQUE,
-                file_path TEXT NOT NULL,
-                telegram_user_id {ts_col},
-                user_key {key_col},
-                created_at {ts_col} NOT NULL
-            )
-            """
-        )
-        if backend == "sqlite":
-            cols = {r["name"] for r in cur.execute("PRAGMA table_info(generated_images)").fetchall()}
-            if "telegram_user_id" not in cols:
-                cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id TEXT")
-            if "user_key" not in cols:
-                cur.execute("ALTER TABLE generated_images ADD COLUMN user_key TEXT")
-        elif backend == "postgres":
-            cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS telegram_user_id TEXT")
-            cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS user_key TEXT")
-        else:
-            cur.execute(
-                "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'generated_images'"
-            )
-            cols = {r["col"] for r in cur.fetchall()}
-            if "telegram_user_id" not in cols:
-                cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id VARCHAR(64)")
-            if "user_key" not in cols:
-                cur.execute("ALTER TABLE generated_images ADD COLUMN user_key VARCHAR(191)")
-
-        _create_index_safe(
-            cur,
-            backend,
-            "CREATE INDEX IF NOT EXISTS idx_generated_images_user ON generated_images (user_key, id)",
-        )
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS daily_usage (
-                telegram_user_id {ts_col} NOT NULL,
-                usage_date {ts_col} NOT NULL,
-                count INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (telegram_user_id, usage_date)
-            )
-            """
-        )
-        conn.commit()
+        with _get_conn() as (conn, active_backend):
+            _init_db_on_conn(conn, active_backend)
         _DB_INITIALIZED = True
         logger.info("[db] Database initialized successfully (backend=%s)", backend)
     except Exception:
