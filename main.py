@@ -629,7 +629,12 @@ async def telegram_bot_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
+    try:
+        init_db()
+        logger.info("[startup] Database ready (backend=%s)", "external" if os.getenv("DATABASE_URL") else "sqlite")
+    except Exception as exc:
+        logger.error("[startup] Database initialization failed: %s", exc)
+        raise
     bot_task = asyncio.create_task(telegram_bot_loop()) if BOT_TOKEN else None
     try:
         yield

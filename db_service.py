@@ -1,9 +1,13 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import logging
 import os
 from pathlib import Path
 import sqlite3
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
+from urllib.parse import parse_qs, unquote, urlparse
+
+logger = logging.getLogger("leashai.db")
 
 try:
     import psycopg
@@ -12,17 +16,29 @@ except ImportError:  # pragma: no cover - optional unless DATABASE_URL uses Post
     psycopg = None
     dict_row = None
 
+try:
+    import pymysql
+    from pymysql.cursors import DictCursor
+except ImportError:  # pragma: no cover - optional unless DATABASE_URL uses MySQL
+    pymysql = None
+    DictCursor = None
+
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "leashai.db"
 _DB_INITIALIZED = False
+BackendType = Literal["sqlite", "postgres", "mysql"]
 
 
 def _get_database_url() -> str:
     return (os.getenv("DATABASE_URL") or "").strip()
 
 
-def _is_postgres() -> bool:
+def _db_backend() -> BackendType:
     url = _get_database_url().lower()
-    return url.startswith("postgres://") or url.startswith("postgresql://")
+    if url.startswith("mysql://") or url.startswith("mysql+pymysql://"):
+        return "mysql"
+    if url.startswith("postgres://") or url.startswith("postgresql://"):
+        return "postgres"
+    return "sqlite"
 
 
 def _resolve_sqlite_path() -> Path:
@@ -34,18 +50,59 @@ def _resolve_sqlite_path() -> Path:
     return DEFAULT_DB_PATH
 
 
+def _mysql_connect_kwargs(url: str) -> dict[str, Any]:
+    normalized = "mysql://" + url[len("mysql+pymysql://"):] if url.lower().startswith("mysql+pymysql://") else url
+    parsed = urlparse(normalized)
+    qs = parse_qs(parsed.query)
+    ssl_mode = (
+        os.getenv("SSL_MODE")
+        or (qs.get("ssl-mode") or qs.get("ssl_mode") or [""])[0]
+        or ""
+    ).strip().upper()
+    ssl_ca = (os.getenv("MYSQL_SSL_CA") or "").strip()
+
+    kwargs: dict[str, Any] = {
+        "host": parsed.hostname or "localhost",
+        "port": parsed.port or 3306,
+        "user": unquote(parsed.username or ""),
+        "password": unquote(parsed.password or ""),
+        "database": (parsed.path or "").lstrip("/"),
+        "charset": "utf8mb4",
+        "cursorclass": DictCursor,
+        "autocommit": False,
+    }
+    if ssl_ca:
+        kwargs["ssl"] = {"ca": ssl_ca}
+    elif ssl_mode in {"REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY", "TRUE", "1"}:
+        kwargs["ssl"] = {}
+    return kwargs
+
+
 @contextmanager
-def _get_conn() -> Iterator[tuple[Any, bool]]:
-    """Yield (connection, is_postgres) and close cleanly."""
-    if _is_postgres():
+def _get_conn() -> Iterator[tuple[Any, BackendType]]:
+    """Yield (connection, backend) and close cleanly."""
+    backend = _db_backend()
+    if backend == "postgres":
         if psycopg is None:
             raise RuntimeError("DATABASE_URL is PostgreSQL, but 'psycopg' is not installed.")
         dsn = _get_database_url()
         if dsn.startswith("postgres://"):
             dsn = "postgresql://" + dsn[len("postgres://"):]
-        conn = psycopg.connect(dsn, row_factory=dict_row)
+        pg_kwargs: dict[str, Any] = {"row_factory": dict_row, "connect_timeout": 10}
+        ssl_mode = (os.getenv("SSL_MODE") or "").strip().lower()
+        if ssl_mode in {"require", "verify-ca", "verify-full"} and "sslmode=" not in dsn.lower():
+            pg_kwargs["sslmode"] = ssl_mode
+        conn = psycopg.connect(dsn, **pg_kwargs)
         try:
-            yield conn, True
+            yield conn, "postgres"
+        finally:
+            conn.close()
+    elif backend == "mysql":
+        if pymysql is None:
+            raise RuntimeError("DATABASE_URL is MySQL, but 'pymysql' is not installed.")
+        conn = pymysql.connect(**_mysql_connect_kwargs(_get_database_url()))
+        try:
+            yield conn, "mysql"
         finally:
             conn.close()
     else:
@@ -54,121 +111,177 @@ def _get_conn() -> Iterator[tuple[Any, bool]]:
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row
         try:
-            yield conn, False
+            yield conn, "sqlite"
         finally:
             conn.close()
 
 
-def _sql(query: str, is_pg: bool) -> str:
-    return query.replace("?", "%s") if is_pg else query
+def _sql(query: str, backend: BackendType) -> str:
+    return query.replace("?", "%s") if backend in ("postgres", "mysql") else query
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _create_index_safe(cur: Any, backend: BackendType, sql: str) -> None:
+    if backend == "mysql":
+        try:
+            cur.execute(sql.replace("IF NOT EXISTS ", ""))
+        except Exception:
+            pass
+    else:
+        cur.execute(sql)
+
+
 def init_db() -> None:
     """Create required tables and run safe column migrations if needed."""
     global _DB_INITIALIZED
-    with _get_conn() as (conn, is_pg):
-        id_col = "SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
-        with conn:
-            cur = conn.cursor()
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    user_key TEXT PRIMARY KEY,
-                    telegram_user_id TEXT,
-                    username TEXT,
-                    first_name TEXT,
-                    display_name TEXT,
-                    memory_notes TEXT,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-                """
-            )
-            if not is_pg:
-                u_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
-                if "display_name" not in u_cols:
-                    cur.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
-                if "memory_notes" not in u_cols:
-                    cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
-            else:
-                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT")
-                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_notes TEXT")
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS chat_sessions (
-                    id TEXT PRIMARY KEY,
-                    user_key TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-                """
-            )
-            cur.execute(
-                "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions (user_key, updated_at)"
-            )
-            cur.execute(
-                f"""
-                CREATE TABLE IF NOT EXISTS chat_messages (
-                    id {id_col},
-                    chat_id TEXT NOT NULL,
-                    user_key TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            cur.execute(
-                "CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages (chat_id, id)"
-            )
-            cur.execute(
-                f"""
-                CREATE TABLE IF NOT EXISTS generated_images (
-                    id {id_col},
-                    raw_prompt TEXT NOT NULL,
-                    translated_prompt TEXT NOT NULL,
-                    final_prompt TEXT NOT NULL,
-                    style TEXT,
-                    aspect_ratio TEXT,
-                    seed BIGINT,
-                    model TEXT NOT NULL,
-                    image_url TEXT NOT NULL UNIQUE,
-                    file_path TEXT NOT NULL,
-                    telegram_user_id TEXT,
-                    user_key TEXT,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            if not is_pg:
-                cols = {r["name"] for r in cur.execute("PRAGMA table_info(generated_images)").fetchall()}
-                if "telegram_user_id" not in cols:
-                    cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id TEXT")
-                if "user_key" not in cols:
-                    cur.execute("ALTER TABLE generated_images ADD COLUMN user_key TEXT")
-            else:
-                cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS telegram_user_id TEXT")
-                cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS user_key TEXT")
+    backend = _db_backend()
+    try:
+        with _get_conn() as (conn, backend):
+        if backend == "postgres":
+            id_col = "SERIAL PRIMARY KEY"
+            key_col = "TEXT"
+            url_col = "TEXT"
+            ts_col = "TEXT"
+        elif backend == "mysql":
+            id_col = "BIGINT AUTO_INCREMENT PRIMARY KEY"
+            key_col = "VARCHAR(191)"
+            url_col = "VARCHAR(512)"
+            ts_col = "VARCHAR(64)"
+        else:
+            id_col = "INTEGER PRIMARY KEY AUTOINCREMENT"
+            key_col = "TEXT"
+            url_col = "TEXT"
+            ts_col = "TEXT"
 
-            cur.execute(
-                "CREATE INDEX IF NOT EXISTS idx_generated_images_user ON generated_images (user_key, id)"
+        cur = conn.cursor()
+        cur.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS users (
+                user_key {key_col} PRIMARY KEY,
+                telegram_user_id {ts_col},
+                username {key_col},
+                first_name {key_col},
+                display_name {key_col},
+                memory_notes TEXT,
+                created_at {ts_col} NOT NULL,
+                updated_at {ts_col} NOT NULL
             )
+            """
+        )
+        if backend == "sqlite":
+            u_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
+            if "display_name" not in u_cols:
+                cur.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+            if "memory_notes" not in u_cols:
+                cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
+        elif backend == "postgres":
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT")
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_notes TEXT")
+        else:
             cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS daily_usage (
-                    telegram_user_id TEXT NOT NULL,
-                    usage_date TEXT NOT NULL,
-                    count INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (telegram_user_id, usage_date)
-                )
-                """
+                "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'users'"
             )
-    _DB_INITIALIZED = True
+            u_cols = {r["col"] for r in cur.fetchall()}
+            if "display_name" not in u_cols:
+                cur.execute("ALTER TABLE users ADD COLUMN display_name VARCHAR(191)")
+            if "memory_notes" not in u_cols:
+                cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
+
+        cur.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                id {key_col} PRIMARY KEY,
+                user_key {key_col} NOT NULL,
+                title {key_col} NOT NULL,
+                created_at {ts_col} NOT NULL,
+                updated_at {ts_col} NOT NULL
+            )
+            """
+        )
+        _create_index_safe(
+            cur,
+            backend,
+            "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user ON chat_sessions (user_key, updated_at)",
+        )
+        cur.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id {id_col},
+                chat_id {key_col} NOT NULL,
+                user_key {key_col} NOT NULL,
+                role {ts_col} NOT NULL,
+                content TEXT NOT NULL,
+                created_at {ts_col} NOT NULL
+            )
+            """
+        )
+        _create_index_safe(
+            cur,
+            backend,
+            "CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages (chat_id, id)",
+        )
+        cur.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS generated_images (
+                id {id_col},
+                raw_prompt TEXT NOT NULL,
+                translated_prompt TEXT NOT NULL,
+                final_prompt TEXT NOT NULL,
+                style {key_col},
+                aspect_ratio {ts_col},
+                seed BIGINT,
+                model {key_col} NOT NULL,
+                image_url {url_col} NOT NULL UNIQUE,
+                file_path TEXT NOT NULL,
+                telegram_user_id {ts_col},
+                user_key {key_col},
+                created_at {ts_col} NOT NULL
+            )
+            """
+        )
+        if backend == "sqlite":
+            cols = {r["name"] for r in cur.execute("PRAGMA table_info(generated_images)").fetchall()}
+            if "telegram_user_id" not in cols:
+                cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id TEXT")
+            if "user_key" not in cols:
+                cur.execute("ALTER TABLE generated_images ADD COLUMN user_key TEXT")
+        elif backend == "postgres":
+            cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS telegram_user_id TEXT")
+            cur.execute("ALTER TABLE generated_images ADD COLUMN IF NOT EXISTS user_key TEXT")
+        else:
+            cur.execute(
+                "SELECT column_name AS col FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'generated_images'"
+            )
+            cols = {r["col"] for r in cur.fetchall()}
+            if "telegram_user_id" not in cols:
+                cur.execute("ALTER TABLE generated_images ADD COLUMN telegram_user_id VARCHAR(64)")
+            if "user_key" not in cols:
+                cur.execute("ALTER TABLE generated_images ADD COLUMN user_key VARCHAR(191)")
+
+        _create_index_safe(
+            cur,
+            backend,
+            "CREATE INDEX IF NOT EXISTS idx_generated_images_user ON generated_images (user_key, id)",
+        )
+        cur.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS daily_usage (
+                telegram_user_id {ts_col} NOT NULL,
+                usage_date {ts_col} NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (telegram_user_id, usage_date)
+            )
+            """
+        )
+        conn.commit()
+        _DB_INITIALIZED = True
+        logger.info("[db] Database initialized successfully (backend=%s)", backend)
+    except Exception:
+        logger.exception("[db] Database initialization failed (backend=%s)", backend)
+        raise
 
 
 def _ensure_db() -> None:
@@ -186,9 +299,9 @@ def upsert_user(
     _ensure_db()
     now = _now_iso()
     tg_uid = str(telegram_user_id) if telegram_user_id else None
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
-        if is_pg:
+        if backend == "postgres":
             cur.execute(
                 """
                 INSERT INTO users (user_key, telegram_user_id, username, first_name, created_at, updated_at)
@@ -205,6 +318,23 @@ def upsert_user(
             row = cur.fetchone()
             conn.commit()
             return dict(row)
+        if backend == "mysql":
+            cur.execute(
+                """
+                INSERT INTO users (user_key, telegram_user_id, username, first_name, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    telegram_user_id = COALESCE(VALUES(telegram_user_id), telegram_user_id),
+                    username = COALESCE(VALUES(username), username),
+                    first_name = COALESCE(VALUES(first_name), first_name),
+                    updated_at = VALUES(updated_at)
+                """,
+                (user_key, tg_uid, username, first_name, now, now),
+            )
+            conn.commit()
+            cur.execute("SELECT * FROM users WHERE user_key = %s", (user_key,))
+            return dict(cur.fetchone())
+
         cur.execute(
             """
             INSERT INTO users (user_key, telegram_user_id, username, first_name, created_at, updated_at)
@@ -219,16 +349,15 @@ def upsert_user(
         )
         conn.commit()
         cur.execute("SELECT * FROM users WHERE user_key = ?", (user_key,))
-        row = cur.fetchone()
-        return dict(row)
+        return dict(cur.fetchone())
 
 
 def get_user_profile(user_key: str) -> dict[str, Any] | None:
     """Return user profile including display_name and memory_notes."""
     _ensure_db()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
-        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", is_pg), (user_key,))
+        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", backend), (user_key,))
         row = cur.fetchone()
         return dict(row) if row else None
 
@@ -242,28 +371,28 @@ def update_user_profile(
     """Update user's display_name and/or memory_notes."""
     upsert_user(user_key)
     now = _now_iso()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         if clear_memory:
             cur.execute(
-                _sql("UPDATE users SET display_name = NULL, memory_notes = NULL, updated_at = ? WHERE user_key = ?", is_pg),
+                _sql("UPDATE users SET display_name = NULL, memory_notes = NULL, updated_at = ? WHERE user_key = ?", backend),
                 (now, user_key),
             )
         else:
             if display_name is not None:
                 clean_name = display_name.strip()[:80] or None
                 cur.execute(
-                    _sql("UPDATE users SET display_name = ?, updated_at = ? WHERE user_key = ?", is_pg),
+                    _sql("UPDATE users SET display_name = ?, updated_at = ? WHERE user_key = ?", backend),
                     (clean_name, now, user_key),
                 )
             if memory_notes is not None:
                 clean_notes = memory_notes.strip()[:1500] or None
                 cur.execute(
-                    _sql("UPDATE users SET memory_notes = ?, updated_at = ? WHERE user_key = ?", is_pg),
+                    _sql("UPDATE users SET memory_notes = ?, updated_at = ? WHERE user_key = ?", backend),
                     (clean_notes, now, user_key),
                 )
         conn.commit()
-        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", is_pg), (user_key,))
+        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", backend), (user_key,))
         return dict(cur.fetchone())
 
 
@@ -297,7 +426,7 @@ def list_chat_sessions(user_key: str, limit: int = 50) -> list[dict[str, Any]]:
     """List chat sessions belonging only to user_key, newest first."""
     _ensure_db()
     safe_limit = max(1, min(int(limit), 200))
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
             _sql(
@@ -311,7 +440,7 @@ def list_chat_sessions(user_key: str, limit: int = 50) -> list[dict[str, Any]]:
                 ORDER BY s.updated_at DESC
                 LIMIT ?
                 """,
-                is_pg,
+                backend,
             ),
             (user_key, safe_limit),
         )
@@ -321,10 +450,10 @@ def list_chat_sessions(user_key: str, limit: int = 50) -> list[dict[str, Any]]:
 def get_chat_session(chat_id: str, user_key: str) -> dict[str, Any] | None:
     """Return a single chat session and its messages if owned by user_key."""
     _ensure_db()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
-            _sql("SELECT * FROM chat_sessions WHERE id = ? AND user_key = ?", is_pg),
+            _sql("SELECT * FROM chat_sessions WHERE id = ? AND user_key = ?", backend),
             (chat_id, user_key),
         )
         session = cur.fetchone()
@@ -333,7 +462,7 @@ def get_chat_session(chat_id: str, user_key: str) -> dict[str, Any] | None:
         cur.execute(
             _sql(
                 "SELECT id, role, content, created_at FROM chat_messages WHERE chat_id = ? AND user_key = ? ORDER BY id ASC",
-                is_pg,
+                backend,
             ),
             (chat_id, user_key),
         )
@@ -354,16 +483,16 @@ def save_chat_session(
     now = _now_iso()
     clean_title = (title or "Yangi suhbat").strip()[:80] or "Yangi suhbat"
 
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
-        cur.execute(_sql("SELECT user_key, created_at FROM chat_sessions WHERE id = ?", is_pg), (chat_id,))
+        cur.execute(_sql("SELECT user_key, created_at FROM chat_sessions WHERE id = ?", backend), (chat_id,))
         existing = cur.fetchone()
         if existing and existing["user_key"] != user_key:
             raise PermissionError("Bu chat boshqa foydalanuvchiga tegishli")
 
         if existing:
             cur.execute(
-                _sql("UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ? AND user_key = ?", is_pg),
+                _sql("UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ? AND user_key = ?", backend),
                 (clean_title, now, chat_id, user_key),
             )
             created_at = existing["created_at"]
@@ -372,14 +501,14 @@ def save_chat_session(
             cur.execute(
                 _sql(
                     "INSERT INTO chat_sessions (id, user_key, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                    is_pg,
+                    backend,
                 ),
                 (chat_id, user_key, clean_title, created_at, now),
             )
 
         if messages is not None:
             cur.execute(
-                _sql("DELETE FROM chat_messages WHERE chat_id = ? AND user_key = ?", is_pg),
+                _sql("DELETE FROM chat_messages WHERE chat_id = ? AND user_key = ?", backend),
                 (chat_id, user_key),
             )
             for msg in messages:
@@ -389,7 +518,7 @@ def save_chat_session(
                     cur.execute(
                         _sql(
                             "INSERT INTO chat_messages (chat_id, user_key, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
-                            is_pg,
+                            backend,
                         ),
                         (chat_id, user_key, role, content, now),
                     )
@@ -406,20 +535,20 @@ def save_chat_session(
 def delete_chat_session(chat_id: str, user_key: str) -> bool:
     """Delete a chat session and its messages if owned by user_key."""
     _ensure_db()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
-            _sql("SELECT id FROM chat_sessions WHERE id = ? AND user_key = ?", is_pg),
+            _sql("SELECT id FROM chat_sessions WHERE id = ? AND user_key = ?", backend),
             (chat_id, user_key),
         )
         if not cur.fetchone():
             return False
         cur.execute(
-            _sql("DELETE FROM chat_messages WHERE chat_id = ? AND user_key = ?", is_pg),
+            _sql("DELETE FROM chat_messages WHERE chat_id = ? AND user_key = ?", backend),
             (chat_id, user_key),
         )
         cur.execute(
-            _sql("DELETE FROM chat_sessions WHERE id = ? AND user_key = ?", is_pg),
+            _sql("DELETE FROM chat_sessions WHERE id = ? AND user_key = ?", backend),
             (chat_id, user_key),
         )
         conn.commit()
@@ -431,13 +560,13 @@ def save_generated_image(record: dict[str, Any]) -> dict[str, Any]:
     _ensure_db()
     created_at = record.get("created_at") or _now_iso()
     tg_uid = str(record["telegram_user_id"]) if record.get("telegram_user_id") else None
-    user_key = (record.get("user_key") or (f"tg:{tg_uid}" if tg_uid else None))
+    user_key = record.get("user_key") or (f"tg:{tg_uid}" if tg_uid else None)
 
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
-            _sql("SELECT * FROM generated_images WHERE image_url = ? OR file_path = ?", is_pg),
-            (record["image_url"], record["file_path"]),
+            _sql("SELECT * FROM generated_images WHERE image_url = ?", backend),
+            (record["image_url"],),
         )
         existing = cur.fetchone()
         if existing:
@@ -449,7 +578,7 @@ def save_generated_image(record: dict[str, Any]) -> dict[str, Any]:
                 aspect_ratio, seed, model, image_url, file_path, telegram_user_id, user_key, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
-        if is_pg:
+        if backend == "postgres":
             insert_sql += " RETURNING *"
 
         params = (
@@ -466,15 +595,15 @@ def save_generated_image(record: dict[str, Any]) -> dict[str, Any]:
             user_key,
             created_at,
         )
-        cur.execute(_sql(insert_sql, is_pg), params)
-        if is_pg:
+        cur.execute(_sql(insert_sql, backend), params)
+        if backend == "postgres":
             row = cur.fetchone()
             conn.commit()
             return dict(row)
 
         last_id = cur.lastrowid
         conn.commit()
-        cur.execute("SELECT * FROM generated_images WHERE id = ?", (last_id,))
+        cur.execute(_sql("SELECT * FROM generated_images WHERE id = ?", backend), (last_id,))
         row = cur.fetchone()
         return dict(row) if row else {**record, "id": last_id, "user_key": user_key, "created_at": created_at}
 
@@ -489,11 +618,11 @@ def list_generated_images(
     safe_limit = max(1, min(int(limit), 200))
     clean_q = (query or "").strip()
 
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         if clean_q:
             like = f"%{clean_q}%"
-            op = "ILIKE" if is_pg else "LIKE"
+            op = "ILIKE" if backend == "postgres" else "LIKE"
             cur.execute(
                 _sql(
                     f"""
@@ -502,13 +631,13 @@ def list_generated_images(
                       AND (raw_prompt {op} ? OR translated_prompt {op} ? OR COALESCE(style, '') {op} ?)
                     ORDER BY id DESC LIMIT ?
                     """,
-                    is_pg,
+                    backend,
                 ),
                 (user_key, like, like, like, safe_limit),
             )
         else:
             cur.execute(
-                _sql("SELECT * FROM generated_images WHERE user_key = ? ORDER BY id DESC LIMIT ?", is_pg),
+                _sql("SELECT * FROM generated_images WHERE user_key = ? ORDER BY id DESC LIMIT ?", backend),
                 (user_key, safe_limit),
             )
         return [dict(r) for r in cur.fetchall()]
@@ -518,7 +647,7 @@ def list_user_prompt_history(user_key: str, limit: int = 8) -> list[str]:
     """Return distinct recent raw prompts for user_key."""
     _ensure_db()
     safe_limit = max(1, min(int(limit), 25))
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
             _sql(
@@ -528,7 +657,7 @@ def list_user_prompt_history(user_key: str, limit: int = 8) -> list[str]:
                 ORDER BY id DESC
                 LIMIT 50
                 """,
-                is_pg,
+                backend,
             ),
             (user_key,),
         )
@@ -547,15 +676,15 @@ def list_user_prompt_history(user_key: str, limit: int = 8) -> list[str]:
 def get_generated_image(image_id: int, user_key: str | None = None) -> dict[str, Any] | None:
     """Return a single generated image record by ID, optionally enforcing user_key ownership."""
     _ensure_db()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         if user_key:
             cur.execute(
-                _sql("SELECT * FROM generated_images WHERE id = ? AND user_key = ?", is_pg),
+                _sql("SELECT * FROM generated_images WHERE id = ? AND user_key = ?", backend),
                 (image_id, user_key),
             )
         else:
-            cur.execute(_sql("SELECT * FROM generated_images WHERE id = ?", is_pg), (image_id,))
+            cur.execute(_sql("SELECT * FROM generated_images WHERE id = ?", backend), (image_id,))
         row = cur.fetchone()
         return dict(row) if row else None
 
@@ -563,10 +692,10 @@ def get_generated_image(image_id: int, user_key: str | None = None) -> dict[str,
 def delete_generated_image(image_id: int, user_key: str) -> bool:
     """Delete an image record by ID if owned by user_key, and remove its local file if present."""
     _ensure_db()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
-            _sql("SELECT file_path FROM generated_images WHERE id = ? AND user_key = ?", is_pg),
+            _sql("SELECT file_path FROM generated_images WHERE id = ? AND user_key = ?", backend),
             (image_id, user_key),
         )
         row = cur.fetchone()
@@ -574,7 +703,7 @@ def delete_generated_image(image_id: int, user_key: str) -> bool:
             return False
         file_path = Path(row["file_path"])
         cur.execute(
-            _sql("DELETE FROM generated_images WHERE id = ? AND user_key = ?", is_pg),
+            _sql("DELETE FROM generated_images WHERE id = ? AND user_key = ?", backend),
             (image_id, user_key),
         )
         conn.commit()
@@ -599,10 +728,10 @@ def get_daily_usage(telegram_user_id: int | str | None, limit: int) -> dict[str,
 
     uid = str(telegram_user_id)
     today = _today_utc()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
         cur.execute(
-            _sql("SELECT count FROM daily_usage WHERE telegram_user_id = ? AND usage_date = ?", is_pg),
+            _sql("SELECT count FROM daily_usage WHERE telegram_user_id = ? AND usage_date = ?", backend),
             (uid, today),
         )
         row = cur.fetchone()
@@ -620,9 +749,9 @@ def increment_daily_usage(telegram_user_id: int | str | None) -> int:
 
     uid = str(telegram_user_id)
     today = _today_utc()
-    with _get_conn() as (conn, is_pg):
+    with _get_conn() as (conn, backend):
         cur = conn.cursor()
-        if is_pg:
+        if backend == "postgres":
             cur.execute(
                 """
                 INSERT INTO daily_usage (telegram_user_id, usage_date, count)
@@ -631,6 +760,20 @@ def increment_daily_usage(telegram_user_id: int | str | None) -> int:
                 DO UPDATE SET count = daily_usage.count + 1
                 RETURNING count
                 """,
+                (uid, today),
+            )
+            new_count = int(cur.fetchone()["count"])
+        elif backend == "mysql":
+            cur.execute(
+                """
+                INSERT INTO daily_usage (telegram_user_id, usage_date, count)
+                VALUES (%s, %s, 1)
+                ON DUPLICATE KEY UPDATE count = count + 1
+                """,
+                (uid, today),
+            )
+            cur.execute(
+                "SELECT count FROM daily_usage WHERE telegram_user_id = %s AND usage_date = %s",
                 (uid, today),
             )
             new_count = int(cur.fetchone()["count"])
