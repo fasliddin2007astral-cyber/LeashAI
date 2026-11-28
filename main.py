@@ -195,8 +195,8 @@ def _is_non_memory_sentence(sentence: str) -> bool:
         return True
     if _GREETING_RE.match(s) or _COMMAND_RE.match(s) or _QUESTION_RE.search(s):
         return True
-    # Uzbek -mi / -chi interrogative endings (e.g. 'bilasanmi', 'ismimmi')
-    if re.search(r"\b\w+(?:mi|chi)[.!]*$", s, re.I) and not re.search(r"\b(ismi|kasbi|yoshi)\b", s, re.I):
+    # Uzbek -mi interrogative endings (e.g. 'bilasanmi', 'ismimmi'), without blocking '-chi' professions like 'dasturchi'
+    if re.search(r"\b\w+mi[.!]*$", s, re.I) and not re.search(r"\b(ismi|kasbi|yoshi)\b", s, re.I):
         return True
     return False
 
