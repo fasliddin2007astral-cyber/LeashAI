@@ -141,8 +141,18 @@ def resolve_user_identity(
     raise HTTPException(status_code=401, detail="Foydalanuvchi identifikatori topilmadi")
 
 
+def _normalize_user_fact(fact: str) -> str:
+    """Ensure stored/injected facts are clearly attributed to the user, never the AI."""
+    clean = (fact or "").strip().lstrip("-• ").strip()
+    if not clean:
+        return ""
+    if re.match(r"^(?:men|mening|i|my|я|мой|моя)\b", clean, re.I):
+        return f"Foydalanuvchi haqida: {clean}"
+    return clean
+
+
 def build_user_memory_prompt(user_key: str | None) -> str:
-    """Build a concise system context block from the user's persistent profile and memory."""
+    """Build a concise, role-separated system context block for the user's persistent memory."""
     if not user_key:
         return ""
     profile = get_user_profile(user_key)
@@ -151,29 +161,39 @@ def build_user_memory_prompt(user_key: str | None) -> str:
 
     name = (profile.get("display_name") or profile.get("first_name") or "").strip()
     username = (profile.get("username") or "").strip()
-    notes = (profile.get("memory_notes") or "").strip()
-    if not name and not username and not notes:
+    raw_notes = (profile.get("memory_notes") or "").strip()
+    if not name and not username and not raw_notes:
         return ""
 
+    normalized_lines = []
+    for line in raw_notes.splitlines():
+        norm = _normalize_user_fact(line)
+        if norm:
+            normalized_lines.append(f"- {norm}")
+
     lines = [
-        "FOYDALANUVCHI XOTIRASI (Persistent User Memory):",
-        f"- Ismi: {name or 'Hali aytilmagan'}",
+        "[Foydalanuvchi haqida ma'lumotlar — BULAR SENING (AI) EMAS, FOYDALANUVCHINING FAKTLARI]",
+        f"- Foydalanuvchining ismi: {name or 'Hali aytilmagan'}",
     ]
     if username:
-        lines.append(f"- Username: @{username}")
-    if notes:
-        lines.append(f"- Saqlangan ma'lumotlar va afzalliklar:\n{notes}")
+        lines.append(f"- Foydalanuvchi username: @{username}")
+    if normalized_lines:
+        lines.append("- Foydalanuvchi haqida saqlangan faktlar va afzalliklar:")
+        lines.extend(normalized_lines)
     lines.append(
-        "Qoida: Agar foydalanuvchi o'z ismini ('ismim nima?') yoki o'zi haqida nimalarni eslab qolganingni so'rasa, "
-        "yuqoridagi saqlangan ma'lumotlarga tayanib aniq va tabiiy javob ber. Agar ism yoki ma'lumot hali saqlanmagan bo'lsa, buni halol ayt."
+        "MUHIM QOIDA: Bu ma'lumotlar FOYDALANUVCHIGA tegishli. Sen (LeashAI assistent) hech qachon "
+        "o'zingni foydalanuvchi o'rniga qo'yib 'Men Fasliddinman' yoki 'Men FDTUda o'qiyman' dema. "
+        "Foydalanuvchi o'z ismi, o'qish joyi, kasbi yoki o'zi haqida so'rasa ('ismim nima?', 'qayerda o'qiyman?', "
+        "'kasbim nima?', 'men haqimda nimalarni bilasan?'), foydalanuvchi haqidagi ma'lumotlarni 'Siz' / 'Sen' "
+        "shaxsida (masalan: 'Sizning ismingiz ...', 'Siz ...') aniq eslatib javob ber."
     )
     return "\n".join(lines)
 
 
 _QUESTION_RE = re.compile(
-    r"(?:\?|\b(?:nima|nimani|nimalarni|nimalar|kim|qayerda|qayerga|qachon|qanday|qanaqa|qaysi|"
-    r"necha|nechta|nega|bormi|bilasanmi|aytchi|eslaysanmi|what|who|where|when|how|which|why|"
-    r"do you|can you|tell me|какой|какая|кто|что|где|когда|почему|как)\b)",
+    r"(?:\?|\b(?:nima|nimani|nimalarni|nimalar|nimaman|kim|kimman|qayerda|qayerdan|qayerga|qachon|"
+    r"qanday|qanaqa|qaysi|necha|nechta|qancha|nega|bormi|bilasanmi|bilasan|aytchi|eslaysanmi|"
+    r"what|who|where|when|how|which|why|do you|can you|tell me|какой|какая|кто|что|где|когда|почему|как)\b)",
     re.I,
 )
 _COMMAND_RE = re.compile(
@@ -237,7 +257,7 @@ def extract_user_memory_fallback(text: str) -> tuple[str | None, list[str]]:
                         break
 
         if any(re.search(pat, sent, re.I) for pat in cue_patterns):
-            facts.append(sent[:220])
+            facts.append(_normalize_user_fact(sent[:220]))
 
     return name, facts
 
