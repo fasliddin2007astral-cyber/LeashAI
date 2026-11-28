@@ -1,0 +1,3004 @@
+<!DOCTYPE html>
+<html lang="uz" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LeashAI</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .lix-container {
+      width: 100%;
+      max-width: 48rem;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    @media (min-width: 768px) {
+      .lix-container {
+        max-width: 860px;
+      }
+    }
+    .lix-card {
+      background: #0D141E;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .lix-panel {
+      background: rgba(13, 20, 30, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .ai-bubble {
+      background: #111A26;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .user-bubble {
+      background: #0284C7;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    @keyframes msgSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .msg-enter {
+      animation: msgSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .interactive {
+      transition: all 180ms ease;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.26);
+    }
+  </style>
+</head>
+<body class="bg-[#06090E] text-[#F8FAFC] h-screen flex flex-col overflow-hidden antialiased relative selection:bg-[#0EA5E9]/30">
+
+  <!-- Soft Blue-Teal Bottom Glow -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+    <div
+      class="absolute -bottom-24 left-1/2 -translate-x-1/2 w-[120%] max-w-4xl h-80 rounded-full"
+      style="background: radial-gradient(ellipse at 50% 75%, rgba(14, 165, 233, 0.24) 0%, rgba(6, 182, 212, 0.11) 42%, transparent 72%); filter: blur(36px);"
+    ></div>
+  </div>
+
+  <!-- Header -->
+  <header class="relative z-10 shrink-0 lix-panel border-x-0 border-t-0 px-3.5 md:px-6 py-2.5 md:py-3">
+    <div class="lix-container flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <button
+          id="drawerTriggerBtn"
+          type="button"
+          title="Menyuni ochish"
+          aria-label="Menyuni ochish"
+          class="flex items-center gap-2 rounded-xl px-2 py-1 -ml-2 hover:bg-[#111A26] active:scale-[0.98] interactive"
+        >
+          <svg class="w-8 h-6 shrink-0" viewBox="0 0 120 76" fill="none" aria-hidden="true">
+            <!-- Left tilted pill + lower-left metaball dot -->
+            <circle cx="22" cy="52" r="10.5" fill="#38BDF8" />
+            <path d="M29 44 C35 44 37 36 35 28 L49 48 C43 52 35 55 29 56 Z" fill="#38BDF8" />
+            <line x1="42" y1="24" x2="58" y2="52" stroke="#38BDF8" stroke-width="21" stroke-linecap="round" />
+            <!-- Middle tilted pill with hollow top circle -->
+            <line x1="74" y1="24" x2="90" y2="52" stroke="#0EA5E9" stroke-width="21" stroke-linecap="round" />
+            <circle cx="74" cy="24" r="5.5" fill="#06090E" />
+            <!-- Top-right dot -->
+            <circle cx="104" cy="23" r="6.8" fill="#38BDF8" />
+          </svg>
+          <span class="text-sm font-bold tracking-wider text-[#F8FAFC]">LeashAI</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div
+          id="usageBadge"
+          title="Kunlik so'rov va belgi limiti (bosib tiklash)"
+          class="flex items-center lix-card text-[#94A3B8] text-[11px] rounded-xl px-2 py-1.5 shrink-0 cursor-pointer hover:border-[rgba(14,165,233,0.45)] hover:text-[#F8FAFC] active:scale-[0.98] interactive"
+        >
+          <span id="usageText">0/25 · ~0 tok</span>
+        </div>
+        <button
+          id="newChatBtn"
+          type="button"
+          class="shrink-0 bg-[#0EA5E9] hover:bg-[#38BDF8] active:scale-[0.98] text-white text-xs font-medium rounded-xl px-2.5 py-1.5 interactive"
+        >
+          + Yangi chat
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Chat Window -->
+  <main id="chatBox" class="relative z-10 flex-1 overflow-y-auto px-3.5 md:px-6 py-4 md:py-6 scroll-smooth">
+    <div id="chatContainer" class="lix-container h-full flex flex-col space-y-3.5 md:space-y-4">
+      <div id="emptyState" class="flex-1 flex flex-col items-center justify-center text-center px-2 py-4 md:py-10">
+        <!-- Dot-Mesh Wave Sphere -->
+        <canvas id="orbCanvas" class="w-28 h-28 md:w-32 md:h-32 mb-3 md:mb-4 pointer-events-none"></canvas>
+
+        <!-- Compact Mic Toggle -->
+        <button
+          id="micToggleBtn"
+          type="button"
+          class="mb-4 md:mb-5 inline-flex items-center gap-1.5 lix-card rounded-full px-3 py-1 text-[11px] text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] active:scale-[0.98] interactive"
+        >
+          <span id="micDot" class="w-1.5 h-1.5 rounded-full bg-[#64748B] interactive"></span>
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+          <span id="micLabel">Mikrofon: O‘chiq</span>
+        </button>
+
+        <p class="text-xs md:text-sm font-medium text-[#94A3B8] tracking-wide">Salom, LeashAI</p>
+        <h2 class="text-xl sm:text-2xl md:text-3xl font-semibold tracking-tight text-[#F8FAFC] mt-1">
+          Bugun qanday yordam beray?
+        </h2>
+        <p class="text-xs md:text-sm text-[#64748B] mt-1.5 mb-6 md:mb-8 max-w-md">
+          Tezkor javoblar, kod yozish va aqlli tavsiyalar uchun tayyorman.
+        </p>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3 w-full text-left items-stretch">
+          <button
+            type="button"
+            data-quick-mode="code"
+            class="quick-card lix-card h-full flex flex-col justify-between gap-2 rounded-2xl p-3.5 md:p-4 hover:border-[#0EA5E9] hover:bg-[#111A26] hover:-translate-y-[2px] active:scale-[0.99] cursor-pointer text-left interactive group"
+          >
+            <div class="flex items-center gap-2 text-[#38BDF8] text-xs md:text-sm font-medium min-w-0">
+              <span class="shrink-0">⚡</span>
+              <span class="text-[#F8FAFC] group-hover:text-white truncate">Kod yozish</span>
+            </div>
+            <div class="text-[11px] md:text-xs text-[#94A3B8] leading-relaxed line-clamp-2">
+              Toza va izohli kod yozish uchun tayyor shablon
+            </div>
+          </button>
+
+          <button
+            type="button"
+            data-quick-mode="analyze"
+            class="quick-card lix-card h-full flex flex-col justify-between gap-2 rounded-2xl p-3.5 md:p-4 hover:border-[#0EA5E9] hover:bg-[#111A26] hover:-translate-y-[2px] active:scale-[0.99] cursor-pointer text-left interactive group"
+          >
+            <div class="flex items-center gap-2 text-[#38BDF8] text-xs md:text-sm font-medium min-w-0">
+              <span class="shrink-0">✦</span>
+              <span class="text-[#F8FAFC] group-hover:text-white truncate">Matn tahlil qilish</span>
+            </div>
+            <div class="text-[11px] md:text-xs text-[#94A3B8] leading-relaxed line-clamp-2">
+              Asosiy g‘oya, qisqa xulosa va tavsiyalar olish
+            </div>
+          </button>
+
+          <button
+            type="button"
+            data-quick-mode="draw"
+            class="quick-card lix-card h-full flex flex-col justify-between gap-2 rounded-2xl p-3.5 md:p-4 hover:border-[#0EA5E9] hover:bg-[#111A26] hover:-translate-y-[2px] active:scale-[0.99] cursor-pointer text-left interactive group"
+          >
+            <div class="flex items-center gap-2 text-[#38BDF8] text-xs md:text-sm font-medium min-w-0">
+              <span class="shrink-0">🎨</span>
+              <span class="text-[#F8FAFC] group-hover:text-white truncate">Rasm chizish</span>
+            </div>
+            <div class="text-[11px] md:text-xs text-[#94A3B8] leading-relaxed line-clamp-2">
+              Matn asosida AI rasm yaratish va yuklab olish
+            </div>
+          </button>
+
+          <button
+            type="button"
+            data-quick-mode="video"
+            class="quick-card lix-card h-full flex flex-col justify-between gap-2 rounded-2xl p-3.5 md:p-4 hover:border-[#0EA5E9] hover:bg-[#111A26] hover:-translate-y-[2px] active:scale-[0.99] cursor-pointer text-left interactive group"
+          >
+            <div class="flex items-center gap-2 text-[#38BDF8] text-xs md:text-sm font-medium min-w-0">
+              <span class="shrink-0">🎬</span>
+              <span class="text-[#F8FAFC] group-hover:text-white truncate">Video yaratish</span>
+            </div>
+            <div class="text-[11px] md:text-xs text-[#94A3B8] leading-relaxed line-clamp-2">
+              Matn asosida qisqa AI video yaratish
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Slide-Over Drawer Menu -->
+  <div
+    id="chatsModal"
+    class="fixed inset-0 z-40 hidden bg-black/60 backdrop-blur-sm transition-opacity duration-200"
+    aria-hidden="true"
+  >
+    <aside
+      id="chatsModalPanel"
+      class="h-full w-80 max-w-[86vw] flex flex-col bg-[#0A0F17]/95 backdrop-blur-xl border-r border-[rgba(255,255,255,0.08)] shadow-2xl -translate-x-full transition-transform duration-200 ease-out"
+    >
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-[rgba(255,255,255,0.08)]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="drawerAvatarWrap" class="shrink-0 flex items-center justify-center">
+            <svg id="drawerDefaultLogo" class="w-9 h-7 shrink-0" viewBox="0 0 120 76" fill="none" aria-hidden="true">
+              <circle cx="22" cy="52" r="10.5" fill="#38BDF8" />
+              <path d="M29 44 C35 44 37 36 35 28 L49 48 C43 52 35 55 29 56 Z" fill="#38BDF8" />
+              <line x1="42" y1="24" x2="58" y2="52" stroke="#38BDF8" stroke-width="21" stroke-linecap="round" />
+              <line x1="74" y1="24" x2="90" y2="52" stroke="#0EA5E9" stroke-width="21" stroke-linecap="round" />
+              <circle cx="74" cy="24" r="5.5" fill="#0A0F17" />
+              <circle cx="104" cy="23" r="6.8" fill="#38BDF8" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h2 id="drawerUserName" class="text-sm font-semibold text-[#F8FAFC] leading-none truncate">LeashAI</h2>
+            <span id="drawerModelStatus" class="block text-[10px] text-[#38BDF8] truncate mt-1">Avto (Aqlli tanlov)</span>
+          </div>
+        </div>
+        <button
+          id="closeChatsBtn"
+          type="button"
+          aria-label="Yopish"
+          class="w-7 h-7 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] flex items-center justify-center text-sm shrink-0 interactive"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="px-3.5 py-3 border-b border-[rgba(255,255,255,0.08)] space-y-2">
+        <div class="flex items-center gap-2">
+          <button
+            id="drawerNewChatBtn"
+            type="button"
+            class="flex-1 bg-[#0EA5E9] hover:bg-[#38BDF8] active:scale-[0.98] text-white text-xs font-medium rounded-xl px-3 py-2 interactive"
+          >
+            + Yangi chat
+          </button>
+          <button
+            id="exportActiveChatBtn"
+            type="button"
+            title="Joriy chatni .md yuklash"
+            aria-label="Joriy chatni .md yuklash"
+            class="bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white rounded-xl px-3 py-2 flex items-center justify-center active:scale-[0.98] interactive"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </button>
+        </div>
+        <button
+          id="libraryBtn"
+          type="button"
+          class="w-full bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white text-xs font-medium rounded-xl px-3 py-2 flex items-center justify-center gap-2 active:scale-[0.98] interactive"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-[#0EA5E9]"></span>
+          <span>Library (Yaratilgan rasmlar)</span>
+        </button>
+      </div>
+
+      <div class="px-3.5 pt-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+        Saqlangan chatlar
+      </div>
+      <div id="chatsList" class="flex-1 overflow-y-auto px-3.5 pb-3 space-y-1.5"></div>
+
+      <!-- System Prompt Settings -->
+      <div class="shrink-0 p-3.5 border-t border-[rgba(255,255,255,0.08)] bg-[#06090E]/70 space-y-2">
+        <div class="flex items-center justify-between">
+          <label for="systemPromptInput" class="text-[11px] font-medium text-[#CBD5E1]">
+            Tizim ko‘rsatmasi (System Prompt)
+          </label>
+          <span id="systemPromptStatus" class="text-[10px] text-[#38BDF8] hidden">Saqlandi!</span>
+        </div>
+        <textarea
+          id="systemPromptInput"
+          rows="2"
+          placeholder="Masalan: Faqat o‘zbek tilida qisqa va aniq javob ber..."
+          class="w-full resize-none bg-[#0D141E] border border-[rgba(255,255,255,0.08)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-xs rounded-xl p-2.5 focus:outline-none interactive"
+        ></textarea>
+        <div class="flex items-center gap-2">
+          <button
+            id="saveSystemPromptBtn"
+            type="button"
+            class="flex-1 bg-[#0EA5E9] hover:bg-[#38BDF8] text-white text-[11px] font-medium rounded-xl py-1.5 active:scale-[0.98] interactive"
+          >
+            Saqlash
+          </button>
+          <button
+            id="clearSystemPromptBtn"
+            type="button"
+            class="bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(255,255,255,0.2)] text-[#94A3B8] hover:text-white text-[11px] font-medium rounded-xl px-3 py-1.5 active:scale-[0.98] interactive"
+          >
+            Tozalash
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Library (Gallery) Modal -->
+  <div
+    id="libraryModal"
+    class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+    aria-hidden="true"
+  >
+    <div class="w-full max-w-3xl max-h-[86vh] flex flex-col bg-[#0A0F17]/95 backdrop-blur-xl border border-[rgba(255,255,255,0.10)] rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[rgba(255,255,255,0.08)]">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4 text-[#0EA5E9] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Library">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <path d="M21 15l-5-5L5 21" />
+          </svg>
+          <span id="libraryCount" class="text-xs font-semibold text-[#F8FAFC] bg-[#111A26] border border-[rgba(255,255,255,0.08)] rounded-full px-2 py-0.5 leading-none">0</span>
+        </div>
+        <button
+          id="closeLibraryBtn"
+          type="button"
+          aria-label="Yopish"
+          class="w-7 h-7 rounded-lg lix-card text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] flex items-center justify-center text-sm interactive"
+        >
+          ✕
+        </button>
+      </div>
+      <div id="libraryGrid" class="flex-1 overflow-y-auto p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div
+    id="imageLightboxModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-6"
+    aria-hidden="true"
+  >
+    <div class="relative max-w-3xl w-full flex flex-col items-center gap-3">
+      <button
+        id="closeLightboxBtn"
+        type="button"
+        aria-label="Yopish"
+        class="self-end w-9 h-9 rounded-full bg-[#0D141E] border border-[rgba(255,255,255,0.14)] text-[#CBD5E1] hover:text-white hover:border-[#0EA5E9] flex items-center justify-center text-sm interactive"
+      >
+        ✕
+      </button>
+      <img
+        id="lightboxImg"
+        src=""
+        alt="Kattalashtirilgan rasm"
+        class="max-h-[65vh] max-w-full rounded-2xl object-contain border border-[rgba(255,255,255,0.12)] shadow-2xl"
+      />
+      <div id="lightboxMeta" class="hidden w-full max-w-xl bg-[#0D141E]/95 border border-[rgba(255,255,255,0.10)] rounded-xl p-3 text-xs space-y-1"></div>
+      <div class="flex items-center gap-2">
+        <button
+          id="lightboxUsePromptBtn"
+          type="button"
+          class="hidden items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl lix-card hover:border-[#0EA5E9] text-[#F8FAFC] active:scale-[0.98] interactive"
+        >
+          Use Prompt
+        </button>
+        <button
+          id="lightboxDownloadBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl bg-[#0EA5E9] hover:bg-[#38BDF8] text-white active:scale-[0.98] interactive"
+        >
+          Yuklab olish
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Camera Capture Modal -->
+  <div
+    id="cameraModal"
+    class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
+    aria-hidden="true"
+  >
+    <div class="w-full max-w-md flex flex-col bg-[#0D141E] border border-[rgba(255,255,255,0.10)] rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[rgba(255,255,255,0.08)]">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#0EA5E9]"></span>
+          <h2 class="text-sm font-semibold text-[#F8FAFC]">Kamera</h2>
+        </div>
+        <button
+          id="closeCameraBtn"
+          type="button"
+          aria-label="Yopish"
+          class="w-7 h-7 rounded-lg lix-card text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] flex items-center justify-center text-sm interactive"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="relative bg-[#06090E] aspect-[4/3] w-full overflow-hidden flex items-center justify-center">
+        <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 px-4 py-3 border-t border-[rgba(255,255,255,0.08)]">
+        <button
+          id="cancelCameraBtn"
+          type="button"
+          class="lix-card hover:border-[rgba(255,255,255,0.2)] text-[#CBD5E1] hover:text-white text-xs font-medium rounded-xl px-3.5 py-2 interactive"
+        >
+          Bekor qilish
+        </button>
+        <button
+          id="capturePhotoBtn"
+          type="button"
+          class="bg-[#0EA5E9] hover:bg-[#38BDF8] active:scale-[0.98] text-white text-xs font-medium rounded-xl px-4 py-2 interactive"
+        >
+          Rasmga olish
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Input Form -->
+  <footer class="relative z-20 shrink-0 px-3.5 md:px-6 pb-3 md:pb-5 pt-1">
+    <form
+      id="chatForm"
+      class="lix-container lix-card rounded-2xl p-3 md:p-4 focus-within:border-[rgba(14,165,233,0.55)] interactive"
+    >
+      <div id="mediaModeBar" class="flex items-center gap-1.5 mb-2">
+        <button type="button" data-mode="chat" class="mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white interactive">Chat</button>
+        <button type="button" data-mode="image" class="mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white border border-[rgba(255,255,255,0.08)] interactive">Rasm</button>
+        <button type="button" data-mode="video" class="mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white border border-[rgba(255,255,255,0.08)] interactive">Video</button>
+      </div>
+      <div id="imageOptionsBar" class="hidden flex-wrap items-center gap-2 mb-2">
+        <select
+          id="imageAspectSelect"
+          aria-label="Rasm nisbati"
+          class="bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] text-[11px] rounded-lg px-2 py-1 focus:outline-none"
+        >
+          <option value="1:1">1:1 (Kvadrat)</option>
+          <option value="16:9">16:9 (Keng)</option>
+          <option value="9:16">9:16 (Vertikal)</option>
+          <option value="4:3">4:3</option>
+          <option value="3:4">3:4</option>
+        </select>
+        <input
+          id="imageStyleInput"
+          type="text"
+          placeholder="Uslub (masalan: cinematic, anime)..."
+          class="flex-1 min-w-[140px] bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-[11px] rounded-lg px-2.5 py-1 focus:outline-none"
+        />
+      </div>
+      <div id="attachmentsBar" class="hidden flex-wrap items-center gap-2 mb-2.5"></div>
+      <div id="voiceStatus" class="hidden text-[11px] text-[#38BDF8] mb-1.5 px-1"></div>
+
+      <input id="fileInput" type="file" multiple class="hidden" />
+      <input id="cameraInput" type="file" accept="image/*" class="hidden" />
+
+      <textarea
+        id="promptInput"
+        rows="1"
+        placeholder="Istalgan savolingizni yozing..."
+        class="w-full resize-none bg-transparent text-[#F8FAFC] placeholder-[#64748B] text-sm px-1 py-1 max-h-32 focus:outline-none"
+      ></textarea>
+
+      <div class="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-[rgba(255,255,255,0.06)]">
+        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div id="modelDropdown" class="relative min-w-0">
+            <button
+              id="modelTriggerBtn"
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              class="flex items-center gap-2 bg-[#111A26] hover:bg-[#162232] border border-[rgba(255,255,255,0.10)] hover:border-[rgba(14,165,233,0.45)] text-[#F8FAFC] text-xs rounded-xl px-2.5 py-1.5 max-w-[155px] sm:max-w-[260px] active:scale-[0.98] interactive"
+            >
+              <span class="w-2 h-2 rounded-full bg-[#0EA5E9] shrink-0"></span>
+              <span id="modelTriggerLabel" class="truncate">Google Gemma 4 31B (free)</span>
+              <svg id="modelChevron" class="w-3.5 h-3.5 text-[#94A3B8] shrink-0 interactive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m18 15-6-6-6 6" />
+              </svg>
+            </button>
+
+            <div
+              id="modelMenu"
+              role="listbox"
+              class="hidden absolute bottom-full left-0 mb-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-[#0E151F]/95 backdrop-blur-md border border-[rgba(255,255,255,0.10)] rounded-2xl p-2 shadow-2xl z-40"
+            >
+              <div class="space-y-2 pb-2 mb-1.5 border-b border-[rgba(255,255,255,0.08)]">
+                <input
+                  id="modelSearchInput"
+                  type="text"
+                  placeholder="Model yoki kompaniya qidirish..."
+                  class="w-full bg-[#111A26] border border-[rgba(255,255,255,0.10)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-xs rounded-xl px-2.5 py-1.5 focus:outline-none interactive"
+                />
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-model-filter="all" class="model-filter-btn flex-1 text-[11px] font-medium py-1 rounded-lg bg-[#0EA5E9] text-white interactive">Hammasi</button>
+                  <button type="button" data-model-filter="free" class="model-filter-btn flex-1 text-[11px] font-medium py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white interactive">Bepul</button>
+                  <button type="button" data-model-filter="paid" class="model-filter-btn flex-1 text-[11px] font-medium py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white interactive">Pulli</button>
+                </div>
+              </div>
+              <div id="modelMenuList" class="max-h-64 overflow-y-auto space-y-1 pr-0.5"></div>
+            </div>
+          </div>
+
+          <div id="attachDropdown" class="relative shrink-0">
+            <button
+              id="attachTriggerBtn"
+              type="button"
+              title="Biriktirish"
+              aria-label="Fayl yoki rasm biriktirish"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              class="shrink-0 w-8 h-8 rounded-xl bg-[#111A26] hover:bg-[#162232] border border-[rgba(255,255,255,0.10)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white flex items-center justify-center text-base font-medium active:scale-[0.96] interactive"
+            >
+              +
+            </button>
+
+            <div
+              id="attachMenu"
+              role="menu"
+              class="hidden absolute bottom-full left-0 mb-2 w-44 bg-[#0E151F]/95 backdrop-blur-md border border-[rgba(255,255,255,0.10)] rounded-2xl p-1.5 shadow-2xl z-40 space-y-1"
+            >
+              <button
+                id="fileBtn"
+                type="button"
+                role="menuitem"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#111A26] text-[#CBD5E1] hover:text-[#F8FAFC] text-xs text-left interactive"
+              >
+                <svg class="w-3.5 h-3.5 text-[#0EA5E9] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+                <span>Fayl</span>
+              </button>
+
+              <button
+                id="cameraBtn"
+                type="button"
+                role="menuitem"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#111A26] text-[#CBD5E1] hover:text-[#F8FAFC] text-xs text-left interactive"
+              >
+                <svg class="w-3.5 h-3.5 text-[#38BDF8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span>Kamera</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            id="voiceInputBtn"
+            type="button"
+            title="Ovozli matn kiritish"
+            aria-label="Ovozli matn kiritish"
+            class="shrink-0 w-9 h-9 rounded-full bg-[#111A26] hover:bg-[#162232] border border-[rgba(255,255,255,0.10)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white flex items-center justify-center active:scale-[0.95] interactive"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          </button>
+
+          <button
+            id="sendBtn"
+            type="submit"
+            aria-label="Yuborish"
+            class="shrink-0 w-9 h-9 rounded-full bg-[#0EA5E9] hover:bg-[#38BDF8] active:scale-[0.95] disabled:opacity-40 disabled:pointer-events-none text-white flex items-center justify-center interactive"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </form>
+  </footer>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    const isTelegramMiniApp = Boolean(tg && (tg.initData || tg.platform !== "unknown"));
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor("#06090E");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("#06090E");
+    }
+
+    const API_BASE = (() => {
+      try {
+        const paramApi = new URLSearchParams(window.location.search).get("api");
+        if (paramApi) return paramApi.replace(/\/+$/, "");
+      } catch {
+        // Ignore URLSearchParams errors
+      }
+      if (typeof window.LEASHAI_API_BASE === "string" && window.LEASHAI_API_BASE.trim()) {
+        return window.LEASHAI_API_BASE.trim().replace(/\/+$/, "");
+      }
+      return window.location.origin && window.location.origin !== "null"
+        ? window.location.origin
+        : "";
+    })();
+
+    function triggerHaptic(style = "light") {
+      try {
+        tg?.HapticFeedback?.impactOccurred?.(style);
+      } catch {
+        // Ignore outside Telegram WebView
+      }
+    }
+
+    // Audio-reactive 3D dot-mesh wave sphere (Canvas + Web Audio API + lerp, no outer glow)
+    (function initDotSphere() {
+      const canvas = document.getElementById("orbCanvas");
+      const emptyEl = document.getElementById("emptyState");
+      const micBtn = document.getElementById("micToggleBtn");
+      const micDot = document.getElementById("micDot");
+      const micLabel = document.getElementById("micLabel");
+      if (!canvas || !micBtn) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const MIC_ENABLED_KEY = "leashai_mic_enabled_v1";
+      let audioCtx = null;
+      let analyser = null;
+      let mediaStream = null;
+      let freqData = null;
+      let micActive = false;
+      let smoothLevel = 0;
+
+      function saveMicPreference(enabled) {
+        try {
+          localStorage.setItem(MIC_ENABLED_KEY, enabled ? "true" : "false");
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      function getMicPreference() {
+        try {
+          return localStorage.getItem(MIC_ENABLED_KEY) === "true";
+        } catch {
+          return false;
+        }
+      }
+
+      function setMicUI(active, statusText) {
+        micActive = active;
+        micLabel.textContent = statusText;
+        micBtn.classList.toggle("border-[rgba(14,165,233,0.55)]", active);
+        micBtn.classList.toggle("text-[#38BDF8]", active);
+        micDot.classList.toggle("bg-[#0EA5E9]", active);
+        micDot.classList.toggle("bg-[#64748B]", !active);
+      }
+
+      function stopMic(label = "Mikrofon: O‘chiq") {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        if (audioCtx) {
+          audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+        analyser = null;
+        freqData = null;
+        setMicUI(false, label);
+      }
+
+      async function startMic(silent = false) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          if (!silent) setMicUI(false, "Mikrofon qo‘llab-quvvatlanmaydi");
+          return;
+        }
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioCtx();
+          if (audioCtx.state === "suspended") {
+            const resumeCtx = () => {
+              if (audioCtx && audioCtx.state === "suspended") {
+                audioCtx.resume().catch(() => {});
+              }
+              document.removeEventListener("pointerdown", resumeCtx);
+              document.removeEventListener("keydown", resumeCtx);
+            };
+            document.addEventListener("pointerdown", resumeCtx, { once: true });
+            document.addEventListener("keydown", resumeCtx, { once: true });
+          }
+          const source = audioCtx.createMediaStreamSource(mediaStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.8;
+          source.connect(analyser);
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+          saveMicPreference(true);
+          setMicUI(true, "Mikrofon: Yoqilgan");
+        } catch (err) {
+          const isDenied =
+            err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+          if (isDenied || !silent) {
+            saveMicPreference(false);
+          }
+          stopMic(silent ? "Mikrofon: O‘chiq" : "Mikrofon: Ruxsat yo‘q");
+        }
+      }
+
+      async function toggleMic() {
+        if (micActive) {
+          saveMicPreference(false);
+          stopMic("Mikrofon: O‘chiq");
+          return;
+        }
+        await startMic(false);
+      }
+
+      async function restoreMicIfGranted() {
+        if (!getMicPreference()) return;
+        if (!navigator.permissions || typeof navigator.permissions.query !== "function") return;
+        try {
+          const perm = await navigator.permissions.query({ name: "microphone" });
+          if (perm.state === "granted") {
+            await startMic(true);
+          } else if (perm.state === "denied") {
+            saveMicPreference(false);
+          }
+        } catch {
+          // Silently ignore if permissions API is unsupported
+        }
+      }
+
+      micBtn.addEventListener("click", toggleMic);
+      restoreMicIfGranted();
+
+      function getNormalizedLevel() {
+        if (!micActive || !analyser || !freqData) return 0;
+        analyser.getByteFrequencyData(freqData);
+        let sum = 0;
+        const bins = Math.min(32, freqData.length);
+        for (let i = 0; i < bins; i++) {
+          sum += freqData[i];
+        }
+        const avg = sum / (bins * 255);
+        return Math.min(1, Math.max(0, (avg - 0.02) * 2.2));
+      }
+
+      // Fibonacci sphere points
+      const NUM_DOTS = 680;
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      const basePoints = [];
+      for (let i = 0; i < NUM_DOTS; i++) {
+        const y = 1 - (i / (NUM_DOTS - 1)) * 2;
+        const r = Math.sqrt(1 - y * y);
+        const theta = goldenAngle * i;
+        basePoints.push({
+          x: Math.cos(theta) * r,
+          y,
+          z: Math.sin(theta) * r,
+        });
+      }
+
+      let cssSize = 112;
+      let dpr = 1;
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        cssSize = rect.width || 112;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(cssSize * dpr);
+        canvas.height = Math.round(cssSize * dpr);
+      }
+      resizeCanvas();
+      window.addEventListener("resize", resizeCanvas, { passive: true });
+
+      function lerpColor(t) {
+        // Top (t=0): warm pink/gold-violet -> Mid (t=0.5): violet -> Bottom (t=1): deep blue/cyan
+        if (t < 0.5) {
+          const k = t * 2;
+          const r = Math.round(244 + (168 - 244) * k);
+          const g = Math.round(138 + (85 - 138) * k);
+          const b = Math.round(182 + (247 - 182) * k);
+          return [r, g, b];
+        } else {
+          const k = (t - 0.5) * 2;
+          const r = Math.round(168 + (14 - 168) * k);
+          const g = Math.round(85 + (165 - 85) * k);
+          const b = Math.round(247 + (233 - 247) * k);
+          return [r, g, b];
+        }
+      }
+
+      const projected = new Array(NUM_DOTS);
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        if (emptyEl && emptyEl.classList.contains("hidden")) return;
+
+        const target = getNormalizedLevel();
+        smoothLevel += (target - smoothLevel) * 0.12;
+
+        const t = now * 0.0011;
+        const rotY = t * 0.35;
+        const rotX = Math.sin(t * 0.28) * 0.25;
+        const cosY = Math.cos(rotY);
+        const sinY = Math.sin(rotY);
+        const cosX = Math.cos(rotX);
+        const sinX = Math.sin(rotX);
+
+        const waveAmp = 0.075 + smoothLevel * 0.22;
+        const baseRadius = cssSize * 0.35 * (1 + smoothLevel * 0.08);
+        const cx = cssSize * 0.5;
+        const cy = cssSize * 0.5;
+
+        for (let i = 0; i < NUM_DOTS; i++) {
+          const p = basePoints[i];
+          const wave =
+            Math.sin(p.x * 3.4 + t * 1.9) *
+            Math.cos(p.y * 3.1 - t * 1.5) *
+            Math.sin(p.z * 3.2 + t * 1.2);
+          const rad = 1 + wave * waveAmp;
+
+          const x0 = p.x * rad;
+          const y0 = p.y * rad;
+          const z0 = p.z * rad;
+
+          // Rotate Y
+          const x1 = x0 * cosY - z0 * sinY;
+          const z1 = x0 * sinY + z0 * cosY;
+          // Rotate X
+          const y2 = y0 * cosX - z1 * sinX;
+          const z2 = y0 * sinX + z1 * cosX;
+
+          const persp = 3.2 / (3.2 - z2);
+          const sx = cx + x1 * baseRadius * persp;
+          const sy = cy + y2 * baseRadius * persp;
+
+          projected[i] = { sx, sy, z: z2, y: y2, persp };
+        }
+
+        projected.sort((a, b) => a.z - b.z);
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssSize, cssSize);
+
+        for (let i = 0; i < NUM_DOTS; i++) {
+          const d = projected[i];
+          const depth = Math.min(1, Math.max(0, (d.z + 1.2) / 2.4));
+          const colorT = Math.min(1, Math.max(0, (d.y + 1.1) / 2.2));
+          const [r, g, b] = lerpColor(colorT);
+          const alpha = 0.16 + depth * 0.78;
+          const dotSize = (0.75 + depth * 0.9) * (1 + smoothLevel * 0.18);
+
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(d.sx, d.sy, dotSize, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      requestAnimationFrame(animate);
+    })();
+
+    const chatBox = document.getElementById("chatBox");
+    const chatContainer = document.getElementById("chatContainer");
+    const emptyState = document.getElementById("emptyState");
+    const chatForm = document.getElementById("chatForm");
+    const promptInput = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const modelDropdown = document.getElementById("modelDropdown");
+    const modelTriggerBtn = document.getElementById("modelTriggerBtn");
+    const modelTriggerLabel = document.getElementById("modelTriggerLabel");
+    const modelChevron = document.getElementById("modelChevron");
+    const modelMenu = document.getElementById("modelMenu");
+    const modelSearchInput = document.getElementById("modelSearchInput");
+    const modelMenuList = document.getElementById("modelMenuList");
+    const fileInput = document.getElementById("fileInput");
+    const cameraInput = document.getElementById("cameraInput");
+    const attachDropdown = document.getElementById("attachDropdown");
+    const attachTriggerBtn = document.getElementById("attachTriggerBtn");
+    const attachMenu = document.getElementById("attachMenu");
+    const fileBtn = document.getElementById("fileBtn");
+    const cameraBtn = document.getElementById("cameraBtn");
+    const cameraModal = document.getElementById("cameraModal");
+    const cameraVideo = document.getElementById("cameraVideo");
+    const closeCameraBtn = document.getElementById("closeCameraBtn");
+    const cancelCameraBtn = document.getElementById("cancelCameraBtn");
+    const capturePhotoBtn = document.getElementById("capturePhotoBtn");
+    const voiceInputBtn = document.getElementById("voiceInputBtn");
+    const voiceStatus = document.getElementById("voiceStatus");
+    const attachmentsBar = document.getElementById("attachmentsBar");
+    const newChatBtn = document.getElementById("newChatBtn");
+    const drawerTriggerBtn = document.getElementById("drawerTriggerBtn");
+    const drawerAvatarWrap = document.getElementById("drawerAvatarWrap");
+    const drawerUserName = document.getElementById("drawerUserName");
+    const drawerModelStatus = document.getElementById("drawerModelStatus");
+
+    (function initTelegramUserProfile() {
+      const u = tg?.initDataUnsafe?.user;
+      if (!u || !drawerUserName || !drawerAvatarWrap) return;
+      const fullName = [u.first_name, u.last_name].filter(Boolean).join(" ").trim();
+      if (fullName) {
+        drawerUserName.textContent = fullName;
+      }
+      if (u.photo_url) {
+        const img = document.createElement("img");
+        img.src = u.photo_url;
+        img.alt = fullName || "Avatar";
+        img.className = "w-9 h-9 rounded-full object-cover border border-[#0EA5E9]/40";
+        drawerAvatarWrap.innerHTML = "";
+        drawerAvatarWrap.appendChild(img);
+      } else if (fullName) {
+        const initials = fullName
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || "")
+          .join("");
+        if (initials) {
+          drawerAvatarWrap.innerHTML = `<div class="w-9 h-9 rounded-full bg-[#0EA5E9]/20 border border-[#0EA5E9]/40 flex items-center justify-center text-xs font-semibold text-[#38BDF8]">${initials}</div>`;
+        }
+      }
+    })();
+    const drawerNewChatBtn = document.getElementById("drawerNewChatBtn");
+    const exportActiveChatBtn = document.getElementById("exportActiveChatBtn");
+    const systemPromptInput = document.getElementById("systemPromptInput");
+    const saveSystemPromptBtn = document.getElementById("saveSystemPromptBtn");
+    const clearSystemPromptBtn = document.getElementById("clearSystemPromptBtn");
+    const systemPromptStatus = document.getElementById("systemPromptStatus");
+    const chatsModal = document.getElementById("chatsModal");
+    const chatsModalPanel = document.getElementById("chatsModalPanel");
+    const closeChatsBtn = document.getElementById("closeChatsBtn");
+    const chatsList = document.getElementById("chatsList");
+    const usageBadge = document.getElementById("usageBadge");
+    const usageText = document.getElementById("usageText");
+
+    // Kunlik limit sozlamalari (keyinchalik pay-as-you-go balans ulash uchun oson o'zgartiriladi)
+    const DAILY_MSG_LIMIT = 25;
+    const DAILY_CHAR_LIMIT = 100000;
+
+    const CHATS_KEY = "leashai_chats_v1";
+    const ACTIVE_CHAT_KEY = "leashai_active_chat_v1";
+    const MODEL_KEY = "leashai_selected_model_v1";
+    const SYSTEM_PROMPT_KEY = "leashai_system_prompt_v1";
+    const LEGACY_STORAGE_KEY = "leashai_messages";
+    const USAGE_KEY = "leashai_usage";
+    let systemPromptText = "";
+
+    const FALLBACK_MODELS = [
+      { id: "openrouter/free", name: "OpenRouter Free (Avto)", provider: "OpenRouter", is_free: true },
+      { id: "google/gemma-4-31b-it:free", name: "Google Gemma 4 31B (free)", provider: "Google", is_free: true },
+      { id: "google/gemma-4-26b-a4b-it:free", name: "Google Gemma 4 26B A4B (free)", provider: "Google", is_free: true },
+      { id: "google/gemini-2.5-flash", name: "Google Gemini 2.5 Flash", provider: "Google", is_free: false },
+      { id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", name: "NVIDIA Nemotron 3 Nano Omni (free)", provider: "NVIDIA", is_free: true },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b:free", name: "NVIDIA Nemotron 3 Ultra 550B (free)", provider: "NVIDIA", is_free: true },
+      { id: "deepseek/deepseek-chat", name: "DeepSeek Chat V3", provider: "DeepSeek", is_free: false },
+      { id: "deepseek/deepseek-r1", name: "DeepSeek R1", provider: "DeepSeek", is_free: false },
+      { id: "openai/gpt-4o-mini", name: "OpenAI GPT-4o Mini", provider: "OpenAI", is_free: false },
+      { id: "openai/gpt-4.1-mini", name: "OpenAI GPT-4.1 Mini", provider: "OpenAI", is_free: false },
+      { id: "anthropic/claude-3.5-sonnet", name: "Anthropic Claude 3.5 Sonnet", provider: "Anthropic", is_free: false },
+      { id: "meta-llama/llama-3.3-70b-instruct", name: "Meta Llama 3.3 70B", provider: "Meta", is_free: false },
+      { id: "qwen/qwen-2.5-coder-32b-instruct", name: "Qwen 2.5 Coder 32B", provider: "Qwen", is_free: false },
+      { id: "mistralai/mistral-small-3.1-24b-instruct", name: "Mistral Small 3.1 24B", provider: "Mistral", is_free: false },
+      { id: "baidu/ernie-5.5-flash-preview:free", name: "Baidu ERNIE 5.5 Flash (free)", provider: "Baidu", is_free: true },
+    ];
+
+    let allModels = [...FALLBACK_MODELS];
+    let selectedModel = "auto";
+    let modelMenuOpen = false;
+    let modelFilter = "all";
+    let modelSearchQuery = "";
+
+    function findModelItem(id) {
+      if (id === "auto") {
+        return { id: "auto", name: "Avto (Aqlli tanlov)", provider: "Aqlli rejim", is_free: true };
+      }
+      return allModels.find((m) => m.id === id) || null;
+    }
+
+    function pickAvailableModel(preferredIds) {
+      for (const id of preferredIds) {
+        if (id !== "auto" && findModelItem(id)) return id;
+      }
+      const firstFree = allModels.find((m) => m.is_free);
+      return (firstFree || allModels[0] || { id: "google/gemma-4-31b-it:free" }).id;
+    }
+
+    function shortModelName(id) {
+      const item = findModelItem(id);
+      if (!item) return id;
+      return item.name.replace(/^Google\s+/i, "").replace(/^NVIDIA\s+/i, "");
+    }
+
+    function resolveModelForTask(promptText, currentAttachments) {
+      const hasImage = currentAttachments.some((a) => a.kind === "image");
+      const hasFile = currentAttachments.some((a) => a.kind === "text" || a.kind === "other");
+
+      const isDraw =
+        hasImage ||
+        promptText.startsWith(QUICK_TEMPLATES.draw.prefix.trim()) ||
+        /\b(rasm|chiz|svg|diagramma|image-generation|ilustratsiya)\b/i.test(promptText);
+
+      if (isDraw) {
+        return pickAvailableModel([
+          "google/gemma-4-31b-it:free",
+          "google/gemma-4-26b-a4b-it:free",
+          "openai/gpt-4o-mini",
+        ]);
+      }
+
+      const isCode =
+        promptText.startsWith(QUICK_TEMPLATES.code.prefix.trim()) ||
+        /```|\b(function|const|let|var|def|import|class|SELECT|API|async|await|return)\b|\b(xato|kod|dastur|bug|error|fastapi|python|javascript|sql)\b/i.test(
+          promptText
+        );
+
+      if (isCode) {
+        return pickAvailableModel([
+          "google/gemma-4-31b-it:free",
+          "google/gemma-4-26b-a4b-it:free",
+          "deepseek/deepseek-chat",
+        ]);
+      }
+
+      const isAnalysis =
+        hasFile ||
+        promptText.startsWith(QUICK_TEMPLATES.analyze.prefix.trim()) ||
+        promptText.length > 320 ||
+        /\b(tahlil|xulosa|summarize|analyze)\b/i.test(promptText);
+
+      if (isAnalysis) {
+        return pickAvailableModel([
+          "google/gemma-4-26b-a4b-it:free",
+          "google/gemma-4-31b-it:free",
+          "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        ]);
+      }
+
+      return pickAvailableModel([
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "google/gemma-4-31b-it:free",
+      ]);
+    }
+
+    function loadSelectedModel() {
+      try {
+        const saved = localStorage.getItem(MODEL_KEY);
+        if (saved && findModelItem(saved)) {
+          selectedModel = saved;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      const item = findModelItem(selectedModel) || findModelItem("auto");
+      selectedModel = item.id;
+      modelTriggerLabel.textContent = item.name;
+      if (drawerModelStatus) drawerModelStatus.textContent = item.name;
+      renderModelMenu();
+    }
+
+    async function fetchAllModels() {
+      try {
+        const res = await fetch(`${API_BASE}/api/models`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.models) && data.models.length > 0) {
+          allModels = data.models;
+          const item = findModelItem(selectedModel);
+          if (item) {
+            modelTriggerLabel.textContent = item.name;
+          }
+          renderModelMenu();
+        }
+      } catch {
+        // Keep fallback models silently
+      }
+    }
+
+    function selectModel(id) {
+      const item = findModelItem(id);
+      if (!item) return;
+      selectedModel = item.id;
+      modelTriggerLabel.textContent = item.name;
+      if (drawerModelStatus) drawerModelStatus.textContent = item.name;
+      try {
+        localStorage.setItem(MODEL_KEY, selectedModel);
+      } catch {
+        // Ignore storage errors
+      }
+      renderModelMenu();
+      closeModelMenu();
+    }
+
+    function createModelOptionButton(item, showBadge = true) {
+      const isSelected = item.id === selectedModel;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+      btn.className = isSelected
+        ? "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#111A26] border border-[rgba(14,165,233,0.45)] text-[#38BDF8] text-xs font-medium text-left interactive"
+        : "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-transparent hover:bg-[#111A26] text-[#CBD5E1] hover:text-[#F8FAFC] text-xs text-left interactive";
+
+      const left = document.createElement("div");
+      left.className = "min-w-0 flex-1";
+      const nameSpan = document.createElement("div");
+      nameSpan.className = "truncate";
+      nameSpan.textContent = item.name;
+      left.appendChild(nameSpan);
+
+      if (item.id !== "auto") {
+        const subSpan = document.createElement("div");
+        subSpan.className = "text-[10px] text-[#64748B] truncate";
+        subSpan.textContent = `${item.provider} · ${item.id}`;
+        left.appendChild(subSpan);
+      }
+      btn.appendChild(left);
+
+      const right = document.createElement("div");
+      right.className = "flex items-center gap-1.5 shrink-0";
+
+      if (showBadge && item.id !== "auto") {
+        const badge = document.createElement("span");
+        badge.className = item.is_free
+          ? "text-[10px] px-1.5 py-0.5 rounded-md bg-[#0EA5E9]/15 text-[#38BDF8] border border-[#0EA5E9]/30"
+          : "text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-[#94A3B8] border border-[rgba(255,255,255,0.08)]";
+        badge.textContent = item.is_free ? "Bepul" : "Pulli";
+        right.appendChild(badge);
+      }
+
+      if (isSelected) {
+        const check = document.createElement("span");
+        check.className = "text-[#0EA5E9] text-xs";
+        check.textContent = "✓";
+        right.appendChild(check);
+      }
+
+      btn.appendChild(right);
+      btn.addEventListener("click", () => selectModel(item.id));
+      return btn;
+    }
+
+    function renderModelMenu() {
+      modelMenuList.innerHTML = "";
+      const q = modelSearchQuery.trim().toLowerCase();
+
+      if ((!q || "avto aqlli tanlov".includes(q)) && modelFilter !== "paid") {
+        const autoHeader = document.createElement("div");
+        autoHeader.className = "px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]";
+        autoHeader.textContent = "Aqlli rejim";
+        modelMenuList.appendChild(autoHeader);
+        modelMenuList.appendChild(createModelOptionButton(findModelItem("auto"), false));
+      }
+
+      const filtered = allModels.filter((m) => {
+        if (modelFilter === "free" && !m.is_free) return false;
+        if (modelFilter === "paid" && m.is_free) return false;
+        if (!q) return true;
+        return (
+          m.name.toLowerCase().includes(q) ||
+          m.id.toLowerCase().includes(q) ||
+          m.provider.toLowerCase().includes(q)
+        );
+      });
+
+      if (filtered.length === 0) {
+        const emptyMsg = document.createElement("div");
+        emptyMsg.className = "px-3 py-4 text-center text-xs text-[#64748B]";
+        emptyMsg.textContent = "Mos model topilmadi";
+        modelMenuList.appendChild(emptyMsg);
+        return;
+      }
+
+      const grouped = new Map();
+      filtered.forEach((m) => {
+        if (!grouped.has(m.provider)) grouped.set(m.provider, []);
+        grouped.get(m.provider).push(m);
+      });
+
+      const priority = ["Google", "OpenAI", "Anthropic", "DeepSeek", "Meta", "Qwen", "Mistral", "NVIDIA", "OpenRouter"];
+      const providers = Array.from(grouped.keys()).sort((a, b) => {
+        const ia = priority.indexOf(a);
+        const ib = priority.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      });
+
+      providers.forEach((provider) => {
+        const header = document.createElement("div");
+        header.className =
+          "px-2.5 pt-2 pb-1 mt-1 border-t border-[rgba(255,255,255,0.06)] text-[10px] font-semibold uppercase tracking-wider text-[#64748B]";
+        header.textContent = `${provider} (${grouped.get(provider).length})`;
+        modelMenuList.appendChild(header);
+
+        grouped.get(provider).forEach((item) => {
+          modelMenuList.appendChild(createModelOptionButton(item, true));
+        });
+      });
+    }
+
+    document.querySelectorAll(".model-filter-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        modelFilter = btn.getAttribute("data-model-filter") || "all";
+        document.querySelectorAll(".model-filter-btn").forEach((b) => {
+          const active = b === btn;
+          b.className = active
+            ? "model-filter-btn flex-1 text-[11px] font-medium py-1 rounded-lg bg-[#0EA5E9] text-white interactive"
+            : "model-filter-btn flex-1 text-[11px] font-medium py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white interactive";
+        });
+        renderModelMenu();
+      });
+    });
+
+    modelSearchInput.addEventListener("input", () => {
+      modelSearchQuery = modelSearchInput.value;
+      renderModelMenu();
+    });
+    modelSearchInput.addEventListener("click", (e) => e.stopPropagation());
+
+    function openModelMenu() {
+      modelMenuOpen = true;
+      modelMenu.classList.remove("hidden");
+      modelTriggerBtn.setAttribute("aria-expanded", "true");
+      modelChevron.style.transform = "rotate(180deg)";
+    }
+
+    function closeModelMenu() {
+      if (!modelMenuOpen) return;
+      modelMenuOpen = false;
+      modelMenu.classList.add("hidden");
+      modelTriggerBtn.setAttribute("aria-expanded", "false");
+      modelChevron.style.transform = "rotate(0deg)";
+    }
+
+    modelTriggerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (modelMenuOpen) closeModelMenu();
+      else openModelMenu();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (modelMenuOpen && !modelDropdown.contains(e.target)) {
+        closeModelMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modelMenuOpen) {
+        closeModelMenu();
+      }
+    });
+    let chats = [];
+    let activeChatId = null;
+    let messages = [];
+    let usage = { date: "", requests: 0, chars: 0 };
+
+    function getTodayStr() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function loadUsage() {
+      const today = getTodayStr();
+      try {
+        const saved = JSON.parse(localStorage.getItem(USAGE_KEY) || "null");
+        if (saved && saved.date === today) {
+          usage = {
+            date: today,
+            requests: Number(saved.requests) || 0,
+            chars: Number(saved.chars) || 0,
+          };
+        } else {
+          usage = { date: today, requests: 0, chars: 0 };
+        }
+      } catch {
+        usage = { date: today, requests: 0, chars: 0 };
+      }
+      renderUsage();
+    }
+
+    function saveUsage() {
+      try {
+        localStorage.setItem(USAGE_KEY, JSON.stringify(usage));
+      } catch {
+        // Ignore storage errors
+      }
+      renderUsage();
+    }
+
+    function renderUsage() {
+      const approxTokens = Math.ceil(usage.chars / 4);
+      const isLimited = usage.requests >= DAILY_MSG_LIMIT || usage.chars >= DAILY_CHAR_LIMIT;
+      usageText.textContent = `${usage.requests}/${DAILY_MSG_LIMIT} · ~${approxTokens} tok`;
+      usageBadge.classList.toggle("border-amber-500/60", isLimited);
+      usageBadge.classList.toggle("text-amber-300", isLimited);
+    }
+
+    function resetUsage() {
+      usage = { date: getTodayStr(), requests: 0, chars: 0 };
+      saveUsage();
+    }
+
+    usageBadge.addEventListener("click", () => {
+      if (usage.requests > 0 || usage.chars > 0) {
+        resetUsage();
+      }
+    });
+
+    function getChatTitle(msgs) {
+      const firstUser = msgs.find((m) => m.role === "user" && m.content.trim());
+      if (!firstUser) return "Yangi suhbat";
+      const clean = firstUser.content.trim().replace(/\s+/g, " ");
+      return clean.length > 42 ? clean.slice(0, 42) + "..." : clean;
+    }
+
+    function createChatObject(initialMessages = []) {
+      const validMsgs = initialMessages.filter(
+        (m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+      );
+      return {
+        id: "chat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+        title: getChatTitle(validMsgs),
+        updatedAt: Date.now(),
+        messages: validMsgs,
+      };
+    }
+
+    function getActiveChat() {
+      return chats.find((c) => c.id === activeChatId) || null;
+    }
+
+    function saveChats() {
+      try {
+        localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+        if (activeChatId) {
+          localStorage.setItem(ACTIVE_CHAT_KEY, activeChatId);
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
+    function renderActiveChat() {
+      chatBox.querySelectorAll('[data-chat-message="true"]').forEach((el) => el.remove());
+      if (messages.length === 0) {
+        if (emptyState) emptyState.classList.remove("hidden");
+      } else {
+        if (emptyState) emptyState.classList.add("hidden");
+        messages.forEach((m) => appendMessage(m.role, m.content));
+      }
+    }
+
+    function loadMessages() {
+      try {
+        const savedChats = JSON.parse(localStorage.getItem(CHATS_KEY) || "null");
+        if (Array.isArray(savedChats) && savedChats.length > 0) {
+          chats = savedChats
+            .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
+            .map((c) => ({
+              id: c.id,
+              title: typeof c.title === "string" && c.title.trim() ? c.title : getChatTitle(c.messages),
+              updatedAt: Number(c.updatedAt) || Date.now(),
+              messages: c.messages.filter(
+                (m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+              ),
+            }));
+        }
+      } catch {
+        chats = [];
+      }
+
+      if (chats.length === 0) {
+        let legacyMsgs = [];
+        try {
+          const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "[]");
+          if (Array.isArray(legacy)) legacyMsgs = legacy;
+        } catch {
+          legacyMsgs = [];
+        }
+        const firstChat = createChatObject(legacyMsgs);
+        chats = [firstChat];
+        activeChatId = firstChat.id;
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+        saveChats();
+      } else {
+        const savedActive = localStorage.getItem(ACTIVE_CHAT_KEY);
+        const found = chats.find((c) => c.id === savedActive);
+        activeChatId = found ? found.id : chats[0].id;
+      }
+
+      const active = getActiveChat();
+      messages = active ? active.messages : [];
+      renderActiveChat();
+    }
+
+    function saveMessages() {
+      const active = getActiveChat();
+      if (active) {
+        active.messages = messages;
+        active.title = getChatTitle(messages);
+        active.updatedAt = Date.now();
+      }
+      saveChats();
+    }
+
+    function switchChat(chatId) {
+      const target = chats.find((c) => c.id === chatId);
+      if (!target) return;
+      activeChatId = target.id;
+      messages = target.messages;
+      saveChats();
+      renderActiveChat();
+      closeChatsModal();
+      promptInput.focus();
+    }
+
+    function deleteChat(chatId) {
+      chats = chats.filter((c) => c.id !== chatId);
+      if (chats.length === 0) {
+        const fresh = createChatObject([]);
+        chats = [fresh];
+        activeChatId = fresh.id;
+        messages = fresh.messages;
+      } else if (activeChatId === chatId) {
+        activeChatId = chats[0].id;
+        messages = chats[0].messages;
+      }
+      saveChats();
+      renderActiveChat();
+      renderChatsList();
+    }
+
+    function loadSystemPrompt() {
+      try {
+        systemPromptText = localStorage.getItem(SYSTEM_PROMPT_KEY) || "";
+      } catch {
+        systemPromptText = "";
+      }
+      systemPromptInput.value = systemPromptText;
+    }
+
+    function showSystemPromptStatus(text) {
+      systemPromptStatus.textContent = text;
+      systemPromptStatus.classList.remove("hidden");
+      setTimeout(() => systemPromptStatus.classList.add("hidden"), 1800);
+    }
+
+    saveSystemPromptBtn.addEventListener("click", () => {
+      systemPromptText = systemPromptInput.value.trim();
+      try {
+        localStorage.setItem(SYSTEM_PROMPT_KEY, systemPromptText);
+      } catch {
+        // Ignore storage errors
+      }
+      showSystemPromptStatus("Saqlandi!");
+    });
+
+    clearSystemPromptBtn.addEventListener("click", () => {
+      systemPromptText = "";
+      systemPromptInput.value = "";
+      try {
+        localStorage.removeItem(SYSTEM_PROMPT_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      showSystemPromptStatus("Tozalandi");
+    });
+
+    function exportChatMarkdown(chat) {
+      if (!chat) return;
+      const lines = [`# ${chat.title || "LeashAI Suhbat"}`, ""];
+      chat.messages.forEach((m) => {
+        lines.push(m.role === "user" ? "## Foydalanuvchi" : "## LeashAI");
+        lines.push("");
+        lines.push(m.content);
+        lines.push("");
+      });
+      const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const safeName = (chat.title || "leashai-chat")
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0400-\u04FF_-]+/gi, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "leashai-chat";
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${safeName}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function renameChat(chatId, newTitle) {
+      const target = chats.find((c) => c.id === chatId);
+      const clean = (newTitle || "").trim();
+      if (!target || !clean) return;
+      target.title = clean.slice(0, 60);
+      saveChats();
+      renderChatsList();
+    }
+
+    let openChatMenuId = null;
+    const chatContextMenu = document.createElement("div");
+    chatContextMenu.id = "chatContextMenu";
+    chatContextMenu.setAttribute("role", "menu");
+    chatContextMenu.className =
+      "fixed z-50 hidden flex items-center gap-1 bg-[#0E151F]/95 backdrop-blur-md border border-[rgba(255,255,255,0.10)] rounded-xl p-1 shadow-2xl";
+    document.body.appendChild(chatContextMenu);
+
+    function closeChatContextMenu() {
+      if (!openChatMenuId) return;
+      openChatMenuId = null;
+      chatContextMenu.classList.add("hidden");
+    }
+
+    function startInlineRename(chat, titleRow) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = chat.title || "Yangi suhbat";
+      input.className =
+        "w-full bg-[#06090E] border border-[#0EA5E9] text-[#F8FAFC] text-xs rounded-lg px-2 py-1 focus:outline-none";
+      input.addEventListener("click", (ev) => ev.stopPropagation());
+      const commit = () => renameChat(chat.id, input.value);
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          commit();
+        } else if (ev.key === "Escape") {
+          ev.stopPropagation();
+          renderChatsList();
+        }
+      });
+      input.addEventListener("blur", commit);
+      titleRow.replaceWith(input);
+      input.focus();
+      input.select();
+    }
+
+    function openChatContextMenu(chat, anchorBtn, titleRow) {
+      if (openChatMenuId === chat.id) {
+        closeChatContextMenu();
+        return;
+      }
+      openChatMenuId = chat.id;
+      chatContextMenu.innerHTML = "";
+
+      const items = [
+        {
+          title: "Nomini o‘zgartirish",
+          svg: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+          cls: "text-[#CBD5E1] hover:text-[#38BDF8] hover:bg-[#111A26]",
+          onClick: () => startInlineRename(chat, titleRow),
+        },
+        {
+          title: "Saqlash (.md)",
+          svg: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+          cls: "text-[#CBD5E1] hover:text-[#38BDF8] hover:bg-[#111A26]",
+          onClick: () => exportChatMarkdown(chat),
+        },
+        {
+          title: "O‘chirish",
+          svg: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+          cls: "text-red-400 hover:text-red-300 hover:bg-red-500/10",
+          onClick: () => deleteChat(chat.id),
+        },
+      ];
+
+      items.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.setAttribute("role", "menuitem");
+        btn.title = item.title;
+        btn.setAttribute("aria-label", item.title);
+        btn.className = `w-8 h-8 rounded-lg flex items-center justify-center interactive ${item.cls}`;
+        btn.innerHTML = item.svg;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeChatContextMenu();
+          item.onClick();
+        });
+        chatContextMenu.appendChild(btn);
+      });
+
+      chatContextMenu.classList.remove("hidden");
+      const rect = anchorBtn.getBoundingClientRect();
+      const menuW = chatContextMenu.offsetWidth || 112;
+      const menuH = chatContextMenu.offsetHeight || 40;
+      const left = Math.min(window.innerWidth - menuW - 10, Math.max(10, rect.right - menuW));
+      const top =
+        rect.bottom + menuH + 8 > window.innerHeight
+          ? Math.max(10, rect.top - menuH - 6)
+          : rect.bottom + 6;
+      chatContextMenu.style.left = `${left}px`;
+      chatContextMenu.style.top = `${top}px`;
+    }
+
+    chatsList.addEventListener("scroll", closeChatContextMenu, { passive: true });
+    document.addEventListener("click", (e) => {
+      if (openChatMenuId && !chatContextMenu.contains(e.target)) {
+        closeChatContextMenu();
+      }
+    });
+
+    function renderChatsList() {
+      closeChatContextMenu();
+      chatsList.innerHTML = "";
+      const sorted = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
+
+      sorted.forEach((chat) => {
+        const isActive = chat.id === activeChatId;
+        const row = document.createElement("div");
+        row.className = isActive
+          ? "flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#111A26] border border-[rgba(14,165,233,0.45)] cursor-pointer interactive"
+          : "flex items-center justify-between gap-2 p-2.5 rounded-xl lix-card hover:border-[rgba(14,165,233,0.3)] cursor-pointer interactive";
+
+        row.addEventListener("click", () => switchChat(chat.id));
+
+        const info = document.createElement("div");
+        info.className = "min-w-0 flex-1";
+
+        const titleRow = document.createElement("div");
+        titleRow.className = "flex items-center gap-2";
+        if (isActive) {
+          const dot = document.createElement("span");
+          dot.className = "w-1.5 h-1.5 rounded-full bg-[#0EA5E9] shrink-0";
+          titleRow.appendChild(dot);
+        }
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "text-xs font-medium text-[#F8FAFC] truncate";
+        titleEl.textContent = chat.title || "Yangi suhbat";
+        titleRow.appendChild(titleEl);
+
+        const countEl = document.createElement("div");
+        countEl.className = "text-[11px] text-[#94A3B8] mt-0.5";
+        countEl.textContent = `${chat.messages.length} ta xabar`;
+
+        info.appendChild(titleRow);
+        info.appendChild(countEl);
+
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.title = "Amallar";
+        moreBtn.ariaLabel = "Chat amallari";
+        moreBtn.className =
+          "shrink-0 w-7 h-7 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.08)] text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] flex items-center justify-center text-sm font-bold interactive";
+        moreBtn.textContent = "⋮";
+        moreBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openChatContextMenu(chat, moreBtn, titleRow);
+        });
+
+        row.appendChild(info);
+        row.appendChild(moreBtn);
+        chatsList.appendChild(row);
+      });
+    }
+
+    function openChatsModal() {
+      renderChatsList();
+      chatsModal.classList.remove("hidden");
+      chatsModal.setAttribute("aria-hidden", "false");
+      requestAnimationFrame(() => {
+        chatsModalPanel.classList.remove("-translate-x-full");
+      });
+    }
+
+    function closeChatsModal() {
+      closeChatContextMenu();
+      if (chatsModal.classList.contains("hidden")) return;
+      chatsModalPanel.classList.add("-translate-x-full");
+      chatsModal.setAttribute("aria-hidden", "true");
+      setTimeout(() => {
+        chatsModal.classList.add("hidden");
+      }, 200);
+    }
+
+    drawerTriggerBtn.addEventListener("click", openChatsModal);
+    closeChatsBtn.addEventListener("click", closeChatsModal);
+    drawerNewChatBtn.addEventListener("click", () => {
+      newChatBtn.click();
+      closeChatsModal();
+    });
+    exportActiveChatBtn.addEventListener("click", () => {
+      exportChatMarkdown(getActiveChat());
+    });
+    chatsModal.addEventListener("click", (e) => {
+      if (e.target === chatsModal) closeChatsModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (openChatMenuId) {
+          closeChatContextMenu();
+          return;
+        }
+        if (!chatsModal.classList.contains("hidden") && imageLightboxModal.classList.contains("hidden") && libraryModal.classList.contains("hidden")) {
+          closeChatsModal();
+        }
+      }
+    });
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatMessage(text) {
+      const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
+      let lastIndex = 0;
+      let html = "";
+      let match;
+
+      while ((match = codeBlockRegex.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+          html += formatInline(text.slice(lastIndex, match.index));
+        }
+        const lang = escapeHtml(match[1] || "code");
+        const code = escapeHtml(match[2].replace(/\n$/, ""));
+        html += `
+          <div class="my-2.5 rounded-xl overflow-hidden border border-[rgba(255,255,255,0.09)] bg-[#06090E] max-w-full">
+            <div class="flex items-center justify-between px-3 py-1.5 bg-[#0D141E] border-b border-[rgba(255,255,255,0.08)] text-[11px] text-[#94A3B8]">
+              <span class="font-mono">${lang}</span>
+              <button type="button" onclick="copyCode(this)" title="Kodni nusxalash" aria-label="Kodni nusxalash" class="text-[#94A3B8] hover:text-[#38BDF8] p-1 rounded-md transition-colors duration-150"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            </div>
+            <pre class="p-3 overflow-x-auto max-w-full text-xs font-mono text-[#E2E8F0] leading-relaxed"><code>${code}</code></pre>
+          </div>
+        `;
+        lastIndex = codeBlockRegex.lastIndex;
+      }
+
+      if (lastIndex < text.length) {
+        html += formatInline(text.slice(lastIndex));
+      }
+      return html;
+    }
+
+    function formatInline(text) {
+      let safe = escapeHtml(text);
+      safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded-md bg-[#06090E] border border-[rgba(255,255,255,0.09)] text-[#38BDF8] font-mono text-xs break-all">$1</code>');
+      safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-white">$1</strong>');
+      return safe.replace(/\n/g, "<br>");
+    }
+
+    const SVG_COPY = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const SVG_CHECK = '<svg class="w-3.5 h-3.5 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+    const SVG_REGEN = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
+    const SVG_SHARE = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>';
+
+    window.copyCode = function (btn) {
+      const codeEl = btn.closest("div").nextElementSibling?.querySelector("code");
+      if (!codeEl) return;
+      navigator.clipboard.writeText(codeEl.innerText).then(() => {
+        btn.innerHTML = SVG_CHECK;
+        setTimeout(() => (btn.innerHTML = SVG_COPY), 1500);
+      });
+    };
+
+    function appendMessage(role, text = "") {
+      if (emptyState) emptyState.classList.add("hidden");
+
+      const wrapper = document.createElement("div");
+      wrapper.dataset.chatMessage = "true";
+      wrapper.className =
+        role === "user"
+          ? "flex justify-end min-w-0 msg-enter"
+          : "flex flex-col items-start gap-1.5 min-w-0 msg-enter";
+
+      const bubble = document.createElement("div");
+      bubble.className =
+        role === "user"
+          ? "max-w-[85%] md:max-w-[75%] min-w-0 rounded-2xl rounded-br-sm user-bubble text-white px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words interactive"
+          : "max-w-[90%] md:max-w-[80%] min-w-0 rounded-2xl rounded-bl-sm ai-bubble text-[#F8FAFC] px-4 py-2.5 text-sm leading-relaxed break-words interactive";
+
+      if (role === "user") {
+        bubble.textContent = text;
+        wrapper.appendChild(bubble);
+      } else {
+        bubble.dataset.rawText = text;
+        bubble.innerHTML = text
+          ? formatMessage(text)
+          : '<span class="inline-block w-2 h-4 bg-[#0EA5E9] animate-pulse rounded-sm"></span>';
+        wrapper.appendChild(bubble);
+
+        const actionBar = document.createElement("div");
+        actionBar.className = text ? "ai-actions flex items-center gap-2 pl-1" : "ai-actions hidden items-center gap-2 pl-1";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.title = "Nusxalash";
+        copyBtn.setAttribute("aria-label", "Nusxalash");
+        copyBtn.className =
+          "w-7 h-7 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.4)] text-[#94A3B8] hover:text-[#F8FAFC] flex items-center justify-center interactive";
+        copyBtn.innerHTML = SVG_COPY;
+        copyBtn.addEventListener("click", () => {
+          const raw = bubble.dataset.rawText || bubble.innerText;
+          navigator.clipboard.writeText(raw).then(() => {
+            copyBtn.innerHTML = SVG_CHECK;
+            setTimeout(() => (copyBtn.innerHTML = SVG_COPY), 1500);
+          });
+        });
+
+        const regenBtn = document.createElement("button");
+        regenBtn.type = "button";
+        regenBtn.title = "Qayta javob berish";
+        regenBtn.setAttribute("aria-label", "Qayta javob berish");
+        regenBtn.className =
+          "w-7 h-7 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.4)] text-[#94A3B8] hover:text-[#38BDF8] flex items-center justify-center interactive";
+        regenBtn.innerHTML = SVG_REGEN;
+        regenBtn.addEventListener("click", () => {
+          triggerHaptic("light");
+          regenerateLastResponse();
+        });
+
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.title = "Telegram'ga ulashish";
+        shareBtn.setAttribute("aria-label", "Telegram'ga ulashish");
+        shareBtn.className =
+          "w-7 h-7 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.4)] text-[#94A3B8] hover:text-[#38BDF8] flex items-center justify-center interactive";
+        shareBtn.innerHTML = SVG_SHARE;
+        shareBtn.addEventListener("click", () => {
+          triggerHaptic("light");
+          const raw = (bubble.dataset.rawText || bubble.innerText || "").slice(0, 1000);
+          const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.href)}&text=${encodeURIComponent(raw)}`;
+          if (tg?.openTelegramLink) {
+            tg.openTelegramLink(shareUrl);
+          } else if (navigator.share) {
+            navigator.share({ title: "LeashAI", text: raw }).catch(() => {});
+          } else {
+            window.open(shareUrl, "_blank", "noopener,noreferrer");
+          }
+        });
+
+        actionBar.appendChild(copyBtn);
+        actionBar.appendChild(regenBtn);
+        actionBar.appendChild(shareBtn);
+        wrapper.appendChild(actionBar);
+      }
+
+      chatContainer.appendChild(wrapper);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return bubble;
+    }
+
+    function revealAiActions(bubble, rawText) {
+      bubble.dataset.rawText = rawText;
+      const bar = bubble.parentElement?.querySelector(".ai-actions");
+      if (bar) {
+        bar.classList.remove("hidden");
+        bar.classList.add("flex");
+      }
+    }
+
+    promptInput.addEventListener("input", () => {
+      promptInput.style.height = "auto";
+      promptInput.style.height = Math.min(promptInput.scrollHeight, 128) + "px";
+    });
+
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        chatForm.requestSubmit();
+      }
+    });
+
+    let isStreaming = false;
+    let attachments = [];
+    const MAX_FILE_CHARS = 8000;
+    const TEXT_EXT_RE = /\.(txt|md|json|py|js|ts|tsx|jsx|html|css|csv|xml|ya?ml|sql|sh|env|log|java|c|cpp|rs|go|php)$/i;
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function renderAttachments() {
+      attachmentsBar.innerHTML = "";
+      if (attachments.length === 0) {
+        attachmentsBar.classList.add("hidden");
+        attachmentsBar.classList.remove("flex");
+        return;
+      }
+      attachmentsBar.classList.remove("hidden");
+      attachmentsBar.classList.add("flex");
+
+      attachments.forEach((att) => {
+        const chip = document.createElement("div");
+        chip.className =
+          "flex items-center gap-2 bg-[#111A26] border border-[rgba(255,255,255,0.10)] rounded-xl px-2 py-1.5 max-w-[230px]";
+
+        if (att.kind === "image" && att.previewUrl) {
+          const img = document.createElement("img");
+          img.src = att.previewUrl;
+          img.alt = att.name;
+          img.className = "w-8 h-8 rounded-lg object-cover shrink-0 border border-[rgba(255,255,255,0.08)]";
+          chip.appendChild(img);
+        } else {
+          const icon = document.createElement("span");
+          icon.className = "text-[#38BDF8] text-xs shrink-0";
+          icon.textContent = "📄";
+          chip.appendChild(icon);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "min-w-0 flex-1";
+        const nameEl = document.createElement("div");
+        nameEl.className = "text-[11px] font-medium text-[#F8FAFC] truncate";
+        nameEl.textContent = att.name;
+        const sizeEl = document.createElement("div");
+        sizeEl.className = "text-[10px] text-[#94A3B8]";
+        sizeEl.textContent = formatBytes(att.size);
+        meta.appendChild(nameEl);
+        meta.appendChild(sizeEl);
+        chip.appendChild(meta);
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.ariaLabel = "Biriktirmani o‘chirish";
+        rmBtn.className =
+          "shrink-0 w-5 h-5 rounded-md text-[#94A3B8] hover:text-red-400 hover:bg-[#0D141E] flex items-center justify-center text-xs interactive";
+        rmBtn.textContent = "×";
+        rmBtn.addEventListener("click", () => {
+          attachments = attachments.filter((item) => item.id !== att.id);
+          renderAttachments();
+        });
+        chip.appendChild(rmBtn);
+
+        attachmentsBar.appendChild(chip);
+      });
+    }
+
+    async function handleSelectedFiles(fileList) {
+      const files = Array.from(fileList || []);
+      for (const file of files) {
+        const id = "att_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+        if (file.type.startsWith("image/")) {
+          const previewUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(file);
+          });
+          attachments.push({
+            id,
+            kind: "image",
+            name: file.name || "rasm.jpg",
+            size: file.size || 0,
+            mimeType: file.type,
+            previewUrl,
+          });
+        } else if (file.type.startsWith("text/") || TEXT_EXT_RE.test(file.name || "")) {
+          let textContent = "";
+          try {
+            const raw = await file.text();
+            textContent =
+              raw.length > MAX_FILE_CHARS
+                ? raw.slice(0, MAX_FILE_CHARS) + "\n...[fayl hajmi sabab qisqartirildi]"
+                : raw;
+          } catch {
+            textContent = "[Fayl matnini o‘qib bo‘lmadi]";
+          }
+          attachments.push({
+            id,
+            kind: "text",
+            name: file.name || "fayl.txt",
+            size: file.size || 0,
+            textContent,
+          });
+        } else {
+          attachments.push({
+            id,
+            kind: "other",
+            name: file.name || "fayl",
+            size: file.size || 0,
+          });
+        }
+      }
+      renderAttachments();
+    }
+
+    let attachMenuOpen = false;
+
+    function openAttachMenu() {
+      if (isStreaming) return;
+      closeModelMenu();
+      attachMenuOpen = true;
+      attachMenu.classList.remove("hidden");
+      attachTriggerBtn.setAttribute("aria-expanded", "true");
+      attachTriggerBtn.classList.add("border-[#0EA5E9]", "text-[#38BDF8]");
+    }
+
+    function closeAttachMenu() {
+      if (!attachMenuOpen) return;
+      attachMenuOpen = false;
+      attachMenu.classList.add("hidden");
+      attachTriggerBtn.setAttribute("aria-expanded", "false");
+      attachTriggerBtn.classList.remove("border-[#0EA5E9]", "text-[#38BDF8]");
+    }
+
+    attachTriggerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (attachMenuOpen) closeAttachMenu();
+      else openAttachMenu();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (attachMenuOpen && !attachDropdown.contains(e.target)) {
+        closeAttachMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && attachMenuOpen) {
+        closeAttachMenu();
+      }
+    });
+
+    let cameraStream = null;
+
+    function stopCameraStream() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((t) => t.stop());
+        cameraStream = null;
+      }
+      if (cameraVideo) {
+        cameraVideo.srcObject = null;
+      }
+    }
+
+    function closeCameraModal() {
+      stopCameraStream();
+      cameraModal.classList.add("hidden");
+      cameraModal.classList.remove("flex");
+      cameraModal.setAttribute("aria-hidden", "true");
+    }
+
+    async function openCameraModal() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        voiceStatus.textContent = "Kamera oqimi mavjud emas — rasm tanlang";
+        voiceStatus.classList.remove("hidden");
+        setTimeout(() => voiceStatus.classList.add("hidden"), 3000);
+        cameraInput.click();
+        return;
+      }
+
+      try {
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+          });
+        } catch {
+          cameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
+
+        cameraVideo.srcObject = cameraStream;
+        cameraModal.classList.remove("hidden");
+        cameraModal.classList.add("flex");
+        cameraModal.setAttribute("aria-hidden", "false");
+      } catch {
+        stopCameraStream();
+        voiceStatus.textContent = "Kameraga ruxsat berilmadi — galereyadan rasm tanlang";
+        voiceStatus.classList.remove("hidden");
+        setTimeout(() => voiceStatus.classList.add("hidden"), 3500);
+        cameraInput.click();
+      }
+    }
+
+    closeCameraBtn.addEventListener("click", closeCameraModal);
+    cancelCameraBtn.addEventListener("click", closeCameraModal);
+    cameraModal.addEventListener("click", (e) => {
+      if (e.target === cameraModal) closeCameraModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !cameraModal.classList.contains("hidden")) {
+        closeCameraModal();
+      }
+    });
+
+    capturePhotoBtn.addEventListener("click", () => {
+      const w = cameraVideo.videoWidth || 1280;
+      const h = cameraVideo.videoHeight || 720;
+      const capCanvas = document.createElement("canvas");
+      capCanvas.width = w;
+      capCanvas.height = h;
+      const capCtx = capCanvas.getContext("2d");
+      if (capCtx) {
+        capCtx.drawImage(cameraVideo, 0, 0, w, h);
+        const dataUrl = capCanvas.toDataURL("image/jpeg", 0.88);
+        const approxSize = Math.round((dataUrl.length * 3) / 4);
+        const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+        attachments.push({
+          id: "att_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+          kind: "image",
+          name: `kamera_${stamp}.jpg`,
+          size: approxSize,
+          mimeType: "image/jpeg",
+          previewUrl: dataUrl,
+        });
+        renderAttachments();
+      }
+      closeCameraModal();
+    });
+
+    fileBtn.addEventListener("click", () => {
+      closeAttachMenu();
+      if (!isStreaming) fileInput.click();
+    });
+    cameraBtn.addEventListener("click", () => {
+      closeAttachMenu();
+      if (!isStreaming) openCameraModal();
+    });
+    fileInput.addEventListener("change", async () => {
+      await handleSelectedFiles(fileInput.files);
+      fileInput.value = "";
+    });
+    cameraInput.addEventListener("change", async () => {
+      await handleSelectedFiles(cameraInput.files);
+      cameraInput.value = "";
+    });
+
+    // Voice-to-text input (SpeechRecognition)
+    (function initVoiceInput() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition = null;
+      let listening = false;
+      let baseText = "";
+      let statusTimer = null;
+
+      function showVoiceStatus(msg, autoHide = true) {
+        clearTimeout(statusTimer);
+        voiceStatus.textContent = msg;
+        voiceStatus.classList.remove("hidden");
+        if (autoHide) {
+          statusTimer = setTimeout(() => {
+            voiceStatus.classList.add("hidden");
+          }, 3500);
+        }
+      }
+
+      function setListeningUI(active) {
+        listening = active;
+        voiceInputBtn.classList.toggle("border-[#0EA5E9]", active);
+        voiceInputBtn.classList.toggle("bg-[#0EA5E9]/20", active);
+        voiceInputBtn.classList.toggle("text-[#38BDF8]", active);
+        if (active) {
+          showVoiceStatus("Eshitilmoqda... (to‘xtatish uchun yana bosing)", false);
+        } else if (voiceStatus.textContent.startsWith("Eshitilmoqda")) {
+          voiceStatus.classList.add("hidden");
+        }
+      }
+
+      voiceInputBtn.addEventListener("click", () => {
+        if (isStreaming) return;
+        if (!SpeechRec) {
+          showVoiceStatus("Brauzer/WebView ovozli matn kiritishni qo‘llab-quvvatlamaydi");
+          return;
+        }
+        if (listening && recognition) {
+          recognition.stop();
+          return;
+        }
+
+        try {
+          recognition = new SpeechRec();
+          recognition.lang = navigator.language && navigator.language.startsWith("uz") ? navigator.language : "uz-UZ";
+          recognition.interimResults = true;
+          recognition.continuous = false;
+
+          baseText = promptInput.value.trim();
+          setListeningUI(true);
+
+          recognition.onresult = (event) => {
+            let transcript = "";
+            for (let i = 0; i < event.results.length; i++) {
+              transcript += event.results[i][0].transcript;
+            }
+            const clean = transcript.trim();
+            promptInput.value = baseText ? `${baseText} ${clean}` : clean;
+            promptInput.dispatchEvent(new Event("input"));
+          };
+
+          recognition.onerror = (event) => {
+            setListeningUI(false);
+            if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+              showVoiceStatus("Ovozli kiritish uchun mikrofon ruxsati berilmadi");
+            } else if (event.error !== "aborted" && event.error !== "no-speech") {
+              showVoiceStatus("Ovozni aniqlab bo‘lmadi, qayta urinib ko‘ring");
+            }
+          };
+
+          recognition.onend = () => {
+            setListeningUI(false);
+            promptInput.focus();
+          };
+
+          recognition.start();
+        } catch {
+          setListeningUI(false);
+          showVoiceStatus("Ovozli kiritishni ishga tushirib bo‘lmadi");
+        }
+      });
+    })();
+
+    const QUICK_TEMPLATES = {
+      code: {
+        prefix: "Quyidagi vazifa uchun toza, samarali va izohli kod yozib ber:\n\n",
+        emptySuffix: "Vazifa: ",
+      },
+      analyze: {
+        prefix: "Quyidagi matnni tahlil qilib ber (asosiy g‘oyalar, qisqa xulosa va amaliy tavsiyalar):\n\n",
+        emptySuffix: "Matn: ",
+      },
+      draw: {
+        prefix: "Quyidagi g‘oya asosida rasm chizish uchun batafsil inglizcha image-generation prompt (uslub, yorug‘lik, kompozitsiya) yozib ber va kerak bo‘lsa SVG/vizual chizma ko‘rinishida ham tasvirlab ber:\n\n",
+        emptySuffix: "G‘oya: ",
+      },
+    };
+
+    function setQuickCardsDisabled(disabled) {
+      document.querySelectorAll(".quick-card").forEach((card) => {
+        card.disabled = disabled;
+        card.classList.toggle("opacity-50", disabled);
+        card.classList.toggle("pointer-events-none", disabled);
+        card.setAttribute("aria-disabled", disabled ? "true" : "false");
+      });
+    }
+
+    let activeMode = "chat";
+
+    function setActiveMode(mode) {
+      activeMode = mode;
+      document.querySelectorAll(".mode-pill").forEach((btn) => {
+        const isCurrent = btn.getAttribute("data-mode") === mode;
+        btn.className = isCurrent
+          ? "mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#0EA5E9] text-white interactive"
+          : "mode-pill text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#111A26] text-[#94A3B8] hover:text-white border border-[rgba(255,255,255,0.08)] interactive";
+      });
+      if (mode === "image") {
+        promptInput.placeholder = "Rasm tavsifini yozing (masalan: kosmosdagi mushuk)...";
+        imageOptionsBar.classList.remove("hidden");
+        imageOptionsBar.classList.add("flex");
+      } else if (mode === "video") {
+        promptInput.placeholder = "Video tavsifini yozing (masalan: tog'lar ustida uchayotgan burgut)...";
+        imageOptionsBar.classList.add("hidden");
+        imageOptionsBar.classList.remove("flex");
+      } else {
+        promptInput.placeholder = "Istalgan savolingizni yozing...";
+        imageOptionsBar.classList.add("hidden");
+        imageOptionsBar.classList.remove("flex");
+      }
+    }
+
+    document.querySelectorAll(".mode-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (isStreaming) return;
+        triggerHaptic("light");
+        setActiveMode(btn.getAttribute("data-mode") || "chat");
+        promptInput.focus();
+      });
+    });
+
+    const imageLightboxModal = document.getElementById("imageLightboxModal");
+    const lightboxImg = document.getElementById("lightboxImg");
+    const lightboxMeta = document.getElementById("lightboxMeta");
+    const lightboxUsePromptBtn = document.getElementById("lightboxUsePromptBtn");
+    const closeLightboxBtn = document.getElementById("closeLightboxBtn");
+    const lightboxDownloadBtn = document.getElementById("lightboxDownloadBtn");
+    const libraryBtn = document.getElementById("libraryBtn");
+    const libraryModal = document.getElementById("libraryModal");
+    const closeLibraryBtn = document.getElementById("closeLibraryBtn");
+    const libraryGrid = document.getElementById("libraryGrid");
+    const libraryCount = document.getElementById("libraryCount");
+    const imageOptionsBar = document.getElementById("imageOptionsBar");
+    const imageAspectSelect = document.getElementById("imageAspectSelect");
+    const imageStyleInput = document.getElementById("imageStyleInput");
+
+    let lightboxCurrentUrl = "";
+    let lightboxCurrentFilename = "leashai_image.png";
+    let lightboxCurrentItem = null;
+
+    function openImageLightbox(url, altText, filename, itemMeta = null) {
+      lightboxCurrentUrl = url;
+      lightboxCurrentFilename = filename || `leashai_${Date.now()}.png`;
+      lightboxCurrentItem = itemMeta;
+      lightboxImg.src = url;
+      lightboxImg.alt = altText || "Rasm";
+
+      if (itemMeta) {
+        const parts = [];
+        if (itemMeta.raw_prompt) parts.push(`<div><span class="text-[#94A3B8]">Prompt:</span> <span class="text-[#F8FAFC]">${escapeHtml(itemMeta.raw_prompt)}</span></div>`);
+        if (itemMeta.translated_prompt) parts.push(`<div><span class="text-[#94A3B8]">Tarjima:</span> <span class="text-[#38BDF8]">${escapeHtml(itemMeta.translated_prompt)}</span></div>`);
+        const metaRow = [
+          itemMeta.aspect_ratio ? `Nisbat: ${escapeHtml(itemMeta.aspect_ratio)}` : "",
+          itemMeta.style ? `Uslub: ${escapeHtml(itemMeta.style)}` : "",
+          itemMeta.seed ? `Seed: ${escapeHtml(String(itemMeta.seed))}` : "",
+        ].filter(Boolean).join(" · ");
+        if (metaRow) parts.push(`<div class="text-[11px] text-[#64748B]">${metaRow}</div>`);
+        lightboxMeta.innerHTML = parts.join("");
+        lightboxMeta.classList.remove("hidden");
+        lightboxUsePromptBtn.classList.remove("hidden");
+        lightboxUsePromptBtn.classList.add("inline-flex");
+      } else {
+        lightboxMeta.classList.add("hidden");
+        lightboxUsePromptBtn.classList.add("hidden");
+        lightboxUsePromptBtn.classList.remove("inline-flex");
+      }
+
+      imageLightboxModal.classList.remove("hidden");
+      imageLightboxModal.classList.add("flex");
+      imageLightboxModal.setAttribute("aria-hidden", "false");
+    }
+
+    function closeImageLightbox() {
+      if (imageLightboxModal.classList.contains("hidden")) return;
+      imageLightboxModal.classList.add("hidden");
+      imageLightboxModal.classList.remove("flex");
+      imageLightboxModal.setAttribute("aria-hidden", "true");
+      lightboxImg.src = "";
+    }
+
+    closeLightboxBtn.addEventListener("click", closeImageLightbox);
+    imageLightboxModal.addEventListener("click", (e) => {
+      if (e.target === imageLightboxModal) closeImageLightbox();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !imageLightboxModal.classList.contains("hidden")) {
+        closeImageLightbox();
+      } else if (e.key === "Escape" && !libraryModal.classList.contains("hidden")) {
+        closeLibraryModal();
+      }
+    });
+    lightboxDownloadBtn.addEventListener("click", () => {
+      if (lightboxCurrentUrl) {
+        downloadMedia(lightboxCurrentUrl, lightboxCurrentFilename, lightboxDownloadBtn);
+      }
+    });
+    lightboxUsePromptBtn.addEventListener("click", () => {
+      if (lightboxCurrentItem) {
+        useLibraryPrompt(lightboxCurrentItem);
+      }
+    });
+
+    function useLibraryPrompt(item) {
+      triggerHaptic("light");
+      setActiveMode("image");
+      promptInput.value = item.raw_prompt || "";
+      promptInput.dispatchEvent(new Event("input"));
+      if (item.aspect_ratio && imageAspectSelect) {
+        imageAspectSelect.value = item.aspect_ratio;
+      }
+      if (imageStyleInput) {
+        imageStyleInput.value = item.style || "";
+      }
+      closeImageLightbox();
+      closeLibraryModal();
+      promptInput.focus();
+    }
+
+    function formatLibraryDate(isoStr) {
+      if (!isoStr) return "";
+      try {
+        const d = new Date(isoStr);
+        return d.toLocaleString("uz-UZ", {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      } catch {
+        return isoStr.slice(0, 16);
+      }
+    }
+
+    async function loadLibrary() {
+      libraryGrid.innerHTML =
+        '<div class="col-span-full py-10 text-center text-xs text-[#94A3B8]">Yuklanmoqda...</div>';
+      try {
+        const res = await fetch(`${API_BASE}/api/library`);
+        const data = await res.json();
+        const items = Array.isArray(data.items) ? data.items : [];
+        libraryCount.textContent = String(items.length);
+        libraryGrid.innerHTML = "";
+
+        if (items.length === 0) {
+          libraryGrid.innerHTML =
+            '<div class="col-span-full py-10 text-center text-xs text-[#64748B]">Hali yaratilgan rasmlar yo‘q.</div>';
+          return;
+        }
+
+        items.forEach((item) => {
+          const fullUrl = item.image_url.startsWith("/") ? `${API_BASE}${item.image_url}` : item.image_url;
+          const filename = `leashai_${item.id}.jpg`;
+          const card = document.createElement("div");
+          card.className = "lix-card rounded-2xl flex flex-col min-w-0";
+
+          const imgWrap = document.createElement("div");
+          imgWrap.className = "w-full aspect-square overflow-hidden rounded-t-2xl bg-[#0D141E]";
+          const img = document.createElement("img");
+          img.src = fullUrl;
+          img.alt = item.raw_prompt || "Rasm";
+          img.loading = "lazy";
+          img.className = "w-full h-full object-cover cursor-zoom-in hover:opacity-95 interactive";
+          img.addEventListener("click", () => {
+            triggerHaptic("light");
+            openImageLightbox(fullUrl, item.raw_prompt, filename, item);
+          });
+          imgWrap.appendChild(img);
+          card.appendChild(imgWrap);
+
+          const body = document.createElement("div");
+          body.className = "p-2.5 flex-1 flex flex-col justify-between gap-2 min-w-0";
+
+          const metaWrap = document.createElement("div");
+          metaWrap.className = "space-y-1 min-w-0";
+
+          const promptEl = document.createElement("div");
+          promptEl.className = "text-xs font-medium text-[#F8FAFC] line-clamp-2 break-words";
+          promptEl.textContent = item.raw_prompt || "";
+
+          const dateEl = document.createElement("div");
+          dateEl.className = "text-[10px] text-[#64748B]";
+          dateEl.textContent = formatLibraryDate(item.created_at);
+
+          metaWrap.appendChild(promptEl);
+          metaWrap.appendChild(dateEl);
+
+          const actions = document.createElement("div");
+          actions.className = "flex items-center gap-1.5 pt-0.5";
+
+          const dlBtn = document.createElement("button");
+          dlBtn.type = "button";
+          dlBtn.title = "Yuklash";
+          dlBtn.ariaLabel = "Yuklash";
+          dlBtn.className =
+            "flex-1 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#38BDF8] text-white whitespace-nowrap active:scale-[0.98] interactive";
+          dlBtn.innerHTML =
+            '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Yuklash</span>';
+          dlBtn.addEventListener("click", () => {
+            downloadMedia(fullUrl, filename, dlBtn);
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.title = "O‘chirish";
+          delBtn.ariaLabel = "O‘chirish";
+          delBtn.className =
+            "flex-1 inline-flex items-center justify-center gap-1 text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#CBD5E1] hover:text-red-400 hover:border-red-400/40 whitespace-nowrap active:scale-[0.98] interactive";
+          delBtn.innerHTML =
+            '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg><span>O‘chirish</span>';
+          delBtn.addEventListener("click", async () => {
+            card.remove();
+            const remaining = libraryGrid.children.length;
+            libraryCount.textContent = String(remaining);
+            if (remaining === 0) {
+              libraryGrid.innerHTML =
+                '<div class="col-span-full py-10 text-center text-xs text-[#64748B]">Hali yaratilgan rasmlar yo‘q.</div>';
+            }
+            try {
+              const delRes = await fetch(`${API_BASE}/api/library/${item.id}`, { method: "DELETE" });
+              if (!delRes.ok) loadLibrary();
+            } catch {
+              loadLibrary();
+            }
+          });
+
+          actions.appendChild(dlBtn);
+          actions.appendChild(delBtn);
+          body.appendChild(metaWrap);
+          body.appendChild(actions);
+          card.appendChild(body);
+          libraryGrid.appendChild(card);
+        });
+      } catch {
+        libraryGrid.innerHTML =
+          '<div class="col-span-full py-10 text-center text-xs text-red-400">Library yuklanmadi.</div>';
+      }
+    }
+
+    function openLibraryModal() {
+      triggerHaptic("light");
+      closeChatsModal();
+      libraryModal.classList.remove("hidden");
+      libraryModal.classList.add("flex");
+      libraryModal.setAttribute("aria-hidden", "false");
+      loadLibrary();
+    }
+
+    function closeLibraryModal() {
+      if (libraryModal.classList.contains("hidden")) return;
+      libraryModal.classList.add("hidden");
+      libraryModal.classList.remove("flex");
+      libraryModal.setAttribute("aria-hidden", "true");
+    }
+
+    libraryBtn.addEventListener("click", openLibraryModal);
+    closeLibraryBtn.addEventListener("click", closeLibraryModal);
+    libraryModal.addEventListener("click", (e) => {
+      if (e.target === libraryModal) closeLibraryModal();
+    });
+
+    function dataUriToBlob(dataUri) {
+      const [header, b64] = dataUri.split(",", 2);
+      const mimeMatch = header.match(/data:([^;]+);/);
+      const mime = mimeMatch ? mimeMatch[1] : "image/png";
+      const binStr = atob(b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      return { blob: new Blob([bytes], { type: mime }), mime };
+    }
+
+    async function downloadMedia(url, filename, btnEl = null) {
+      triggerHaptic("light");
+      const prevText = btnEl ? btnEl.textContent : "";
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Yuklanmoqda...";
+      }
+
+      try {
+        let blob;
+        if (url.startsWith("data:")) {
+          blob = dataUriToBlob(url).blob;
+        } else {
+          const res = await fetch(url);
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          blob = await res.blob();
+        }
+
+        if (typeof window.showSaveFilePicker === "function") {
+          try {
+            const mime = blob.type || "image/jpeg";
+            const ext = mime.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
+            const handle = await window.showSaveFilePicker({
+              suggestedName: filename,
+              types: [
+                {
+                  description: "Media fayl",
+                  accept: { [mime]: [`.${ext}`] },
+                },
+              ],
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+
+            if (btnEl) btnEl.textContent = "Saqlandi ✓";
+            setTimeout(() => {
+              if (btnEl) {
+                btnEl.textContent = prevText || "Yuklab olish";
+                btnEl.disabled = false;
+              }
+            }, 1500);
+            return;
+          } catch (pickerErr) {
+            if (pickerErr && pickerErr.name === "AbortError") {
+              if (btnEl) {
+                btnEl.textContent = prevText || "Yuklab olish";
+                btnEl.disabled = false;
+              }
+              return;
+            }
+            console.warn("[LeashAI] showSaveFilePicker fallback:", pickerErr);
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+
+        if (btnEl) btnEl.textContent = "Yuklandi ✓";
+        setTimeout(() => {
+          if (btnEl) {
+            btnEl.textContent = prevText || "Yuklab olish";
+            btnEl.disabled = false;
+          }
+        }, 1500);
+      } catch (err) {
+        console.error("[LeashAI Download Error]", err);
+        if (btnEl) {
+          btnEl.textContent = `Xato: ${err.message || "yuklab bo‘lmadi"}`;
+          btnEl.disabled = false;
+          setTimeout(() => {
+            btnEl.textContent = prevText || "Yuklab olish";
+          }, 3000);
+        }
+      }
+    }
+
+    function createDownloadButton(url, filename) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className =
+        "mt-2 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl bg-[#0EA5E9] hover:bg-[#38BDF8] disabled:opacity-60 text-white active:scale-[0.98] interactive";
+      btn.textContent = "Yuklab olish";
+      btn.addEventListener("click", () => downloadMedia(url, filename, btn));
+      return btn;
+    }
+
+    function renderGeneratedImage(aiBubble, imageUrl, promptText) {
+      aiBubble.innerHTML = "";
+      const fullImageUrl = imageUrl.startsWith("/") ? `${API_BASE}${imageUrl}` : imageUrl;
+      const extMatch = fullImageUrl.match(/\.(png|jpe?g|webp|gif)(?:\?|$)/i);
+      const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
+      const filename = `leashai_${Date.now()}.${ext}`;
+      const img = document.createElement("img");
+      img.src = fullImageUrl;
+      img.alt = promptText;
+      img.title = "Rasmni ochish uchun bosing";
+      img.className =
+        "rounded-xl max-h-80 w-auto max-w-full object-contain border border-[rgba(255,255,255,0.10)] cursor-zoom-in hover:opacity-95 interactive";
+      img.addEventListener("click", () => {
+        triggerHaptic("light");
+        if (tg?.openLink && /^https?:\/\//i.test(fullImageUrl)) {
+          tg.openLink(fullImageUrl);
+          return;
+        }
+        openImageLightbox(fullImageUrl, promptText, filename);
+      });
+      aiBubble.appendChild(img);
+      aiBubble.appendChild(createDownloadButton(fullImageUrl, filename));
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function renderGeneratedVideo(aiBubble, videoUrl) {
+      aiBubble.innerHTML = "";
+      const video = document.createElement("video");
+      video.src = videoUrl;
+      video.controls = true;
+      video.autoplay = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.className = "rounded-xl max-h-80 w-full bg-black border border-[rgba(255,255,255,0.10)]";
+      aiBubble.appendChild(video);
+      aiBubble.appendChild(createDownloadButton(videoUrl, `leashai_${Date.now()}.mp4`));
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    async function handleMediaGeneration(mode, promptText, aiBubble) {
+      const isImage = mode === "image";
+      aiBubble.innerHTML = formatMessage(isImage ? "Rasm chizilmoqda..." : "Video tayyorlanmoqda...");
+      const endpoint = isImage ? `${API_BASE}/api/generate-image` : `${API_BASE}/api/generate-video`;
+      if (isImage) {
+        console.log("[LeashAI Image Debug] SEND", { mode, raw_prompt: promptText, endpoint });
+      }
+
+      const bodyPayload = isImage
+        ? {
+            prompt: promptText,
+            aspect_ratio: imageAspectSelect?.value || "1:1",
+            style: imageStyleInput?.value?.trim() || null,
+          }
+        : { prompt: promptText };
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyPayload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const errMsg = data.detail || `Server xatosi: ${res.status}`;
+          if (isImage) {
+            console.error("[LeashAI Image Debug] ERROR", { status: res.status, detail: errMsg, data });
+          }
+          aiBubble.innerHTML = formatMessage(errMsg);
+          revealAiActions(aiBubble, errMsg);
+          return;
+        }
+
+        if (isImage && data.image_url) {
+          console.log("[LeashAI Image Debug]", {
+            raw_prompt: data.raw_prompt || promptText,
+            translated_prompt: data.translated_prompt || promptText,
+            final_prompt: data.final_prompt || promptText,
+            image_url: data.image_url,
+            model: data.model,
+            seed: data.seed,
+            endpoint: data.endpoint,
+          });
+          renderGeneratedImage(aiBubble, data.image_url, promptText);
+          messages.push({ role: "assistant", content: `[Yaratilgan rasm: ${promptText}]` });
+          saveMessages();
+          revealAiActions(aiBubble, data.image_url);
+          triggerHaptic("light");
+        } else if (!isImage && data.video_url) {
+          renderGeneratedVideo(aiBubble, data.video_url);
+          messages.push({ role: "assistant", content: `[Yaratilgan video: ${data.video_url}]` });
+          saveMessages();
+          revealAiActions(aiBubble, data.video_url);
+          triggerHaptic("light");
+        } else {
+          const infoMsg = data.message || "Media yaratilmadi.";
+          aiBubble.innerHTML = formatMessage(infoMsg);
+          revealAiActions(aiBubble, infoMsg);
+        }
+      } catch (err) {
+        const netMsg = `Tarmoq xatosi: ${err.message}`;
+        aiBubble.innerHTML = formatMessage(netMsg);
+        revealAiActions(aiBubble, netMsg);
+      } finally {
+        isStreaming = false;
+        setQuickCardsDisabled(false);
+        promptInput.disabled = false;
+        sendBtn.disabled = false;
+        promptInput.focus();
+      }
+    }
+
+    document.querySelectorAll(".quick-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        if (isStreaming) return;
+        triggerHaptic("light");
+        const mode = card.getAttribute("data-quick-mode");
+
+        if (mode === "draw") {
+          setActiveMode("image");
+          promptInput.focus();
+          return;
+        }
+        if (mode === "video") {
+          setActiveMode("video");
+          promptInput.focus();
+          return;
+        }
+
+        setActiveMode("chat");
+        const tpl = QUICK_TEMPLATES[mode];
+        if (!tpl) return;
+
+        const existing = promptInput.value.trim();
+        const isExistingTemplate = Object.values(QUICK_TEMPLATES).some((t) =>
+          existing.startsWith(t.prefix.trim())
+        );
+
+        if (existing && !isExistingTemplate) {
+          promptInput.value = `${tpl.prefix}${existing}`;
+        } else {
+          promptInput.value = `${tpl.prefix}${tpl.emptySuffix}`;
+        }
+
+        promptInput.dispatchEvent(new Event("input"));
+        promptInput.focus();
+        const len = promptInput.value.length;
+        promptInput.setSelectionRange(len, len);
+      });
+    });
+
+    newChatBtn.addEventListener("click", () => {
+      const current = getActiveChat();
+      if (current && current.messages.length === 0) {
+        renderActiveChat();
+        promptInput.focus();
+        return;
+      }
+      const fresh = createChatObject([]);
+      chats.unshift(fresh);
+      activeChatId = fresh.id;
+      messages = fresh.messages;
+      saveChats();
+      renderActiveChat();
+      promptInput.focus();
+    });
+
+    loadUsage();
+    loadSystemPrompt();
+    loadSelectedModel();
+    fetchAllModels();
+    loadMessages();
+
+    function buildApiMessages() {
+      const recent = systemPromptText.trim() ? messages.slice(-19) : messages.slice(-20);
+      if (systemPromptText.trim()) {
+        return [{ role: "system", content: systemPromptText.trim() }, ...recent];
+      }
+      return recent;
+    }
+
+    async function streamAssistantResponse(effectiveModel, aiBubble) {
+      let fullText = "";
+      let rawResponse = "";
+      let queue = "";
+      let streamingDone = false;
+
+      const renderLoop = setInterval(() => {
+        if (queue.length > 0) {
+          const step = queue.length > 40 ? 4 : 1;
+          fullText += queue.slice(0, step);
+          queue = queue.slice(step);
+          aiBubble.innerHTML = formatMessage(fullText);
+          chatBox.scrollTop = chatBox.scrollHeight;
+        } else if (streamingDone) {
+          clearInterval(renderLoop);
+        }
+      }, 16);
+
+      try {
+        const res = await fetch(`${API_BASE}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: buildApiMessages(),
+            model: effectiveModel,
+          }),
+        });
+
+        if (res.status === 429) {
+          queue += "Model vaqtincha band, boshqa :free model tanlab ko‘ring";
+        } else if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          queue += errData.detail || `Server xatosi: ${res.status}`;
+        } else {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            rawResponse += chunk;
+            queue += chunk;
+          }
+
+          if (rawResponse.startsWith("Error (429):")) {
+            queue = "";
+            fullText = "";
+            aiBubble.innerHTML = formatMessage("Model vaqtincha band, boshqa :free model tanlab ko‘ring");
+            revealAiActions(aiBubble, "Model vaqtincha band, boshqa :free model tanlab ko‘ring");
+          } else if (rawResponse.startsWith("Error (")) {
+            revealAiActions(aiBubble, rawResponse);
+          } else if (rawResponse.trim()) {
+            messages.push({ role: "assistant", content: rawResponse });
+            saveMessages();
+            usage.chars += rawResponse.length;
+            saveUsage();
+            revealAiActions(aiBubble, rawResponse);
+            triggerHaptic("light");
+          }
+        }
+      } catch (err) {
+        queue += `Tarmoq xatosi: ${err.message}`;
+      } finally {
+        streamingDone = true;
+        isStreaming = false;
+        setQuickCardsDisabled(false);
+        promptInput.disabled = false;
+        sendBtn.disabled = false;
+        promptInput.focus();
+      }
+    }
+
+    async function regenerateLastResponse() {
+      if (isStreaming) return;
+      const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === "user");
+      if (lastUserIdx === -1) return;
+      const actualUserIdx = messages.length - 1 - lastUserIdx;
+      const lastUserText = messages[actualUserIdx].content;
+
+      if (messages[messages.length - 1]?.role === "assistant") {
+        messages.pop();
+        saveMessages();
+      }
+      renderActiveChat();
+
+      const effectiveModel =
+        selectedModel === "auto" ? resolveModelForTask(lastUserText, []) : selectedModel;
+      if (selectedModel === "auto") {
+        const autoText = `Avto · ${shortModelName(effectiveModel)}`;
+        modelTriggerLabel.textContent = autoText;
+        if (drawerModelStatus) drawerModelStatus.textContent = autoText;
+      }
+
+      isStreaming = true;
+      triggerHaptic("light");
+      setQuickCardsDisabled(true);
+      promptInput.disabled = true;
+      sendBtn.disabled = true;
+
+      usage.requests += 1;
+      usage.chars += lastUserText.length;
+      saveUsage();
+
+      const aiBubble = appendMessage("assistant", "");
+      await streamAssistantResponse(effectiveModel, aiBubble);
+    }
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (isStreaming) return;
+      const rawText = promptInput.value.trim();
+      if (!rawText && attachments.length === 0) return;
+
+      let prompt = rawText;
+      if (attachments.length > 0) {
+        const extra = attachments.map((att) => {
+          if (att.kind === "text") {
+            return `[Fayl: ${att.name} (${formatBytes(att.size)})]\n\`\`\`\n${att.textContent}\n\`\`\``;
+          }
+          if (att.kind === "image") {
+            return `[Biriktirilgan rasm: ${att.name} (${formatBytes(att.size)}, ${att.mimeType || "image"}) — Eslatma: hozirgi chat API faqat matnli kontekstni qabul qiladi]`;
+          }
+          return `[Biriktirilgan fayl: ${att.name} (${formatBytes(att.size)})]`;
+        });
+        prompt = prompt ? `${prompt}\n\n${extra.join("\n\n")}` : extra.join("\n\n");
+      }
+
+      if (usage.date !== getTodayStr()) {
+        resetUsage();
+      }
+
+      if (usage.requests >= DAILY_MSG_LIMIT || usage.chars >= DAILY_CHAR_LIMIT) {
+        const limitBubble = appendMessage(
+          "assistant",
+          `Kunlik limit tugadi (${usage.requests}/${DAILY_MSG_LIMIT} so‘rov, ${usage.chars}/${DAILY_CHAR_LIMIT} belgi). Davom etish uchun limitni qayta tiklang.`
+        );
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.textContent = "Limitni tiklash (Demo)";
+        resetBtn.className =
+          "mt-2 block text-xs px-3 py-1.5 rounded-xl bg-[#0EA5E9] hover:bg-[#38BDF8] active:scale-[0.98] text-white font-medium interactive";
+        resetBtn.onclick = () => {
+          resetUsage();
+          resetBtn.remove();
+          limitBubble.innerHTML = formatMessage("Limit tiklandi! Endi yozishingiz mumkin.");
+        };
+        limitBubble.appendChild(resetBtn);
+        return;
+      }
+
+      const currentAttachments = [...attachments];
+      const effectiveModel =
+        selectedModel === "auto"
+          ? resolveModelForTask(prompt, currentAttachments)
+          : selectedModel;
+
+      if (selectedModel === "auto") {
+        const autoText = `Avto · ${shortModelName(effectiveModel)}`;
+        modelTriggerLabel.textContent = autoText;
+        if (drawerModelStatus) drawerModelStatus.textContent = autoText;
+      }
+
+      isStreaming = true;
+      triggerHaptic("light");
+      setQuickCardsDisabled(true);
+      attachments = [];
+      renderAttachments();
+      promptInput.value = "";
+      promptInput.style.height = "auto";
+      promptInput.disabled = true;
+      sendBtn.disabled = true;
+
+      messages.push({ role: "user", content: prompt });
+      saveMessages();
+
+      usage.requests += 1;
+      usage.chars += prompt.length;
+      saveUsage();
+
+      appendMessage("user", prompt);
+      const aiBubble = appendMessage("assistant", "");
+      if (activeMode === "image" || activeMode === "video") {
+        await handleMediaGeneration(activeMode, prompt, aiBubble);
+        return;
+      }
+      await streamAssistantResponse(effectiveModel, aiBubble);
+    });
+  </script>
+</body>
+</html>

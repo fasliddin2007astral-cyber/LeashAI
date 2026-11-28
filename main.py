@@ -1,0 +1,680 @@
+import asyncio
+import base64
+from collections import deque
+import json
+import logging
+import os
+import re
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover
+    msvcrt = None
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("leashai.main")
+
+from typing import Literal
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+
+from db_service import (
+    delete_generated_image,
+    init_db,
+    list_generated_images,
+    save_generated_image,
+)
+from media_service import (
+    GENERATED_IMAGES_DIR,
+    MediaServiceError,
+    generate_image,
+    generate_video,
+)
+
+load_dotenv()
+
+BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("BOT_TOKEN") or "").strip()
+DEFAULT_LOCAL_WEBAPP_URL = f"http://127.0.0.1:{os.getenv('PORT', '8005')}"
+WEBAPP_URL = (os.getenv("WEBAPP_URL") or os.getenv("MINI_APP_URL") or DEFAULT_LOCAL_WEBAPP_URL).strip()
+_bot_sessions: dict[int, dict] = {}
+
+BOT_MODELS = [
+    ("auto", "Avto (Aqlli tanlov)"),
+    ("google/gemma-4-31b-it:free", "Gemma 4 31B (free)"),
+    ("google/gemma-4-26b-a4b-it:free", "Gemma 4 26B A4B (free)"),
+    ("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni (free)"),
+]
+
+
+def get_bot_session(user_id: int) -> dict:
+    if user_id not in _bot_sessions:
+        _bot_sessions[user_id] = {"model": "auto", "history": []}
+    return _bot_sessions[user_id]
+
+
+def resolve_bot_model(selected: str, text: str, has_image: bool = False) -> str:
+    if selected and selected != "auto":
+        return selected
+    if has_image:
+        return "google/gemma-4-31b-it:free"
+    if re.search(r"```|\b(function|const|def|import|class|SELECT|API|python|javascript|kod|xato|dastur)\b", text, re.I):
+        return "google/gemma-4-31b-it:free"
+    if len(text) > 300 or re.search(r"\b(tahlil|xulosa|summarize|analyze)\b", text, re.I):
+        return "google/gemma-4-26b-a4b-it:free"
+    return "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+
+
+async def tg_api(client: httpx.AsyncClient, method: str, payload: dict) -> dict:
+    if not BOT_TOKEN:
+        return {}
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    resp = await client.post(url, json=payload, timeout=35.0)
+    return resp.json()
+
+
+async def send_tg_photo(client: httpx.AsyncClient, chat_id: int, image_source: str, caption: str = "") -> None:
+    if not BOT_TOKEN:
+        return
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    if os.path.isfile(image_source):
+        ext = Path(image_source).suffix.lower()
+        mime = {".png": "image/png", ".webp": "image/webp"}.get(ext, "image/jpeg")
+        with open(image_source, "rb") as fh:
+            raw_bytes = fh.read()
+        await client.post(
+            url,
+            data={"chat_id": str(chat_id), "caption": caption[:1024]},
+            files={"photo": (Path(image_source).name, raw_bytes, mime)},
+            timeout=45.0,
+        )
+        return
+    if image_source.startswith("data:image/"):
+        header, b64_data = image_source.split(",", 1)
+        mime = header.split(";")[0].replace("data:", "") or "image/png"
+        ext = mime.split("/")[-1].replace("jpeg", "jpg")
+        raw_bytes = base64.b64decode(b64_data)
+        await client.post(
+            url,
+            data={"chat_id": str(chat_id), "caption": caption[:1024]},
+            files={"photo": (f"image.{ext}", raw_bytes, mime)},
+            timeout=45.0,
+        )
+        return
+    await client.post(
+        url,
+        json={"chat_id": chat_id, "photo": image_source, "caption": caption[:1024]},
+        timeout=45.0,
+    )
+
+
+async def send_tg_chunks(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
+    text = text.strip() or "Bo‘sh javob qaytdi."
+    for i in range(0, len(text), 4000):
+        await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": text[i : i + 4000]})
+
+
+async def ask_openrouter_once(client: httpx.AsyncClient, model: str, messages: list[dict]) -> str:
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        return "OPENROUTER_API_KEY .env faylida sozlanmagan."
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {"model": model, "messages": messages, "stream": False}
+    resp = await client.post(OPENROUTER_URL, headers=headers, json=payload, timeout=60.0)
+    if resp.status_code != 200:
+        return format_openrouter_error(resp.status_code, resp.content)
+    data = resp.json()
+    return (
+        data.get("choices", [{}])[0]
+        .get("message", {})
+        .get("content", "")
+        .strip()
+    ) or "Javob olinmadi."
+
+
+async def handle_bot_update(client: httpx.AsyncClient, update: dict) -> None:
+    if "callback_query" in update:
+        cq = update["callback_query"]
+        cq_id = cq.get("id")
+        data = cq.get("data", "")
+        user_id = cq.get("from", {}).get("id")
+        msg = cq.get("message", {})
+        chat_id = msg.get("chat", {}).get("id")
+        message_id = msg.get("message_id")
+        if data.startswith("model:") and user_id and chat_id:
+            chosen = data.split("model:", 1)[1]
+            session = get_bot_session(user_id)
+            session["model"] = chosen
+            label = dict(BOT_MODELS).get(chosen, chosen)
+            await tg_api(client, "answerCallbackQuery", {"callback_query_id": cq_id, "text": f"Tanlandi: {label}"})
+            if message_id:
+                await tg_api(
+                    client,
+                    "editMessageText",
+                    {
+                        "chat_id": chat_id,
+                        "message_id": message_id,
+                        "text": f"✦ Faol model: {label}",
+                    },
+                )
+        return
+
+    msg = update.get("message")
+    if not msg:
+        return
+
+    chat_id = msg.get("chat", {}).get("id")
+    user_id = msg.get("from", {}).get("id") or chat_id
+    if not chat_id:
+        return
+
+    session = get_bot_session(user_id)
+    text = (msg.get("text") or "").strip()
+
+    if text.startswith("/start"):
+        app_url = (os.getenv("WEBAPP_URL") or os.getenv("MINI_APP_URL") or WEBAPP_URL).strip()
+        welcome = (
+            "✦ LeashAI ga xush kelibsiz!\n\n"
+            "Mini App’ni ochishingiz yoki shu chatning o‘zida savol (yoki rasm) yuborishingiz mumkin.\n\n"
+            "Buyruqlar:\n"
+            "/image <matn> — Rasm yaratish\n"
+            "/video <matn> — Video yaratish\n"
+            "/new — Yangi suhbat\n"
+            "/model — Modelni tanlash"
+        )
+        payload: dict = {"chat_id": chat_id, "text": welcome}
+        if app_url.startswith("https://"):
+            payload["reply_markup"] = {
+                "inline_keyboard": [[{"text": "🚀 LeashAI Mini App", "web_app": {"url": app_url}}]]
+            }
+        await tg_api(client, "sendMessage", payload)
+        return
+
+    if text.startswith("/image"):
+        img_prompt = re.sub(r"^/image(?:@\w+)?\s*", "", text, count=1).strip()
+        logger.info("[bot:/image] user_id=%s raw_prompt=%r clean_prompt=%r", user_id, text, img_prompt)
+        if not img_prompt:
+            await tg_api(
+                client,
+                "sendMessage",
+                {"chat_id": chat_id, "text": "Foydalanish: /image <tavsif>\nMasalan: /image kosmosdagi mushuk"},
+            )
+            return
+        await tg_api(client, "sendChatAction", {"chat_id": chat_id, "action": "upload_photo"})
+        try:
+            result = await generate_image(img_prompt)
+            photo_src = result.get("file_path") or result["image_url"]
+            await send_tg_photo(client, chat_id, photo_src, caption=f"🎨 {img_prompt}")
+        except MediaServiceError as exc:
+            logger.warning("[bot:/image] error=%s", exc.detail)
+            await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": f"Rasm xatosi: {exc.detail}"})
+        return
+
+    if text.startswith("/video"):
+        vid_prompt = re.sub(r"^/video(?:@\w+)?\s*", "", text, count=1).strip()
+        if not vid_prompt:
+            await tg_api(
+                client,
+                "sendMessage",
+                {"chat_id": chat_id, "text": "Foydalanish: /video <tavsif>\nMasalan: /video tog'lar ustida uchayotgan burgut"},
+            )
+            return
+        await tg_api(client, "sendChatAction", {"chat_id": chat_id, "action": "upload_video"})
+        try:
+            result = await generate_video(vid_prompt)
+            if result.get("video_url"):
+                await tg_api(
+                    client,
+                    "sendVideo",
+                    {"chat_id": chat_id, "video": result["video_url"], "caption": f"🎬 {vid_prompt}"[:1024]},
+                )
+            else:
+                await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": result.get("message", "Video tayyorlanmadi.")})
+        except MediaServiceError as exc:
+            await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": f"Video xatosi: {exc.detail}"})
+        return
+
+    if text.startswith("/new"):
+        session["history"] = []
+        await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": "✦ Yangi suhbat boshlandi. Savolingizni yozing!"})
+        return
+
+    if text.startswith("/model") or text.lower() == "model":
+        keyboard = [
+            [{"text": f"{'✓ ' if session['model'] == mid else ''}{label}", "callback_data": f"model:{mid}"}]
+            for mid, label in BOT_MODELS
+        ]
+        await tg_api(
+            client,
+            "sendMessage",
+            {
+                "chat_id": chat_id,
+                "text": "Qaysi AI modeldan foydalanamiz?",
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+        )
+        return
+
+    if msg.get("photo"):
+        await tg_api(client, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
+        photo = msg["photo"][-1]
+        file_info = await tg_api(client, "getFile", {"file_id": photo["file_id"]})
+        file_path = file_info.get("result", {}).get("file_path")
+        if not file_path:
+            await tg_api(client, "sendMessage", {"chat_id": chat_id, "text": "Rasmni yuklab bo‘lmadi."})
+            return
+
+        file_resp = await client.get(f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}", timeout=30.0)
+        b64 = base64.b64encode(file_resp.content).decode("ascii")
+        data_url = f"data:image/jpeg;base64,{b64}"
+        caption = (msg.get("caption") or "").strip() or "Ushbu rasmni batafsil tahlil qilib, o‘zbek tilida tushuntirib ber."
+        model = resolve_bot_model(session["model"], caption, has_image=True)
+        vision_msg = {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": caption},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ],
+        }
+        reply = await ask_openrouter_once(client, model, [*session["history"][-10:], vision_msg])
+        session["history"].append({"role": "user", "content": f"[Rasm] {caption}"})
+        session["history"].append({"role": "assistant", "content": reply})
+        session["history"] = session["history"][-20:]
+        await send_tg_chunks(client, chat_id, reply)
+        return
+
+    if text:
+        await tg_api(client, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
+        session["history"].append({"role": "user", "content": text})
+        session["history"] = session["history"][-20:]
+        model = resolve_bot_model(session["model"], text, has_image=False)
+        reply = await ask_openrouter_once(client, model, session["history"])
+        session["history"].append({"role": "assistant", "content": reply})
+        session["history"] = session["history"][-20:]
+        await send_tg_chunks(client, chat_id, reply)
+
+
+_seen_update_ids: deque[int] = deque(maxlen=200)
+_bot_lock_file = None
+
+
+def _acquire_bot_lock() -> bool:
+    """Ensure only one uvicorn worker/instance runs Telegram getUpdates polling."""
+    global _bot_lock_file
+    lock_path = BASE_DIR / ".bot_polling.lock"
+    try:
+        fh = open(lock_path, "a+")
+        if msvcrt is not None:
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        _bot_lock_file = fh
+        return True
+    except OSError:
+        try:
+            fh.close()
+        except Exception:
+            pass
+        return False
+
+
+def _release_bot_lock() -> None:
+    global _bot_lock_file
+    if _bot_lock_file is not None:
+        try:
+            if msvcrt is not None:
+                _bot_lock_file.seek(0)
+                msvcrt.locking(_bot_lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+            _bot_lock_file.close()
+        except Exception:
+            pass
+        _bot_lock_file = None
+
+
+async def telegram_bot_loop() -> None:
+    if not BOT_TOKEN:
+        return
+    if not _acquire_bot_lock():
+        logger.warning("[bot] Boshqa polling jarayoni allaqachon ishlamoqda; dublikat polling o‘chirildi.")
+        return
+
+    offset = 0
+    try:
+        async with httpx.AsyncClient(timeout=40.0) as client:
+            await tg_api(client, "deleteWebhook", {"drop_pending_updates": False})
+            logger.info("[bot] Polling boshlandi (single-instance lock faol)")
+            while True:
+                try:
+                    res = await client.get(
+                        f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates",
+                        params={"offset": offset, "timeout": 25},
+                        timeout=35.0,
+                    )
+                    if res.status_code == 409:
+                        logger.warning("[bot] 409 Conflict — boshqa polling jarayoni bilan to‘qnashuv, 5s kutilmoqda")
+                        await asyncio.sleep(5)
+                        continue
+                    data = res.json()
+                    for upd in data.get("result", []):
+                        upd_id = upd.get("update_id")
+                        if isinstance(upd_id, int):
+                            offset = max(offset, upd_id + 1)
+                            if upd_id in _seen_update_ids:
+                                continue
+                            _seen_update_ids.append(upd_id)
+                        try:
+                            await handle_bot_update(client, upd)
+                        except Exception as exc:
+                            logger.warning("[bot] update error: %s", exc)
+                            continue
+                except asyncio.CancelledError:
+                    break
+                except Exception as exc:
+                    logger.warning("[bot] polling error: %s", exc)
+                    await asyncio.sleep(3)
+    finally:
+        _release_bot_lock()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    bot_task = asyncio.create_task(telegram_bot_loop()) if BOT_TOKEN else None
+    try:
+        yield
+    finally:
+        if bot_task:
+            bot_task.cancel()
+            try:
+                await bot_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(title="LeashAI", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def telegram_webview_headers(request: Request, call_next):
+    response = await call_next(request)
+    if "x-frame-options" in response.headers:
+        del response.headers["x-frame-options"]
+    response.headers["Content-Security-Policy"] = "frame-ancestors *"
+    return response
+
+BASE_DIR = Path(__file__).resolve().parent
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+MAX_MESSAGES = 20
+MAX_MESSAGE_CHARS = 12000
+MODELS_CACHE_TTL = 600
+
+_models_cache: dict = {"ts": 0.0, "models": []}
+
+PROVIDER_NAMES = {
+    "google": "Google",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "meta-llama": "Meta",
+    "deepseek": "DeepSeek",
+    "qwen": "Qwen",
+    "mistralai": "Mistral",
+    "nvidia": "NVIDIA",
+    "x-ai": "xAI",
+    "cohere": "Cohere",
+    "baidu": "Baidu",
+    "openrouter": "OpenRouter",
+    "liquid": "Liquid",
+    "microsoft": "Microsoft",
+    "perplexity": "Perplexity",
+}
+
+
+def normalize_provider(model_id: str) -> str:
+    prefix = model_id.split("/", 1)[0].lower() if "/" in model_id else "other"
+    return PROVIDER_NAMES.get(prefix, prefix.replace("-", " ").title())
+
+
+def is_model_free(model_id: str, pricing: dict | None) -> bool:
+    if model_id.endswith(":free") or model_id == "openrouter/free":
+        return True
+    if not isinstance(pricing, dict):
+        return False
+    try:
+        prompt_cost = float(pricing.get("prompt", 1) or 0)
+        comp_cost = float(pricing.get("completion", 1) or 0)
+        return prompt_cost == 0 and comp_cost == 0
+    except (TypeError, ValueError):
+        return False
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant", "system"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage]
+    model: str = "meta-llama/llama-3.3-70b-instruct:free"
+
+
+class ImageRequest(BaseModel):
+    prompt: str
+    aspect_ratio: str | None = None
+    style: str | None = None
+
+
+class VideoRequest(BaseModel):
+    prompt: str
+    aspect_ratio: str | None = "16:9"
+    duration: int | None = 5
+
+
+def format_openrouter_error(status_code: int, body_bytes: bytes) -> str:
+    if status_code == 429:
+        return "Error (429): Model vaqtincha band, boshqa :free model tanlab ko‘ring."
+    raw = body_bytes.decode("utf-8", errors="ignore").strip()
+    try:
+        parsed = json.loads(raw)
+        detail = parsed.get("error", {}).get("message") or parsed.get("detail") or raw
+    except (json.JSONDecodeError, AttributeError):
+        detail = raw or "Noma'lum xatolik"
+    return f"Error ({status_code}): {detail}"
+
+
+@app.get("/")
+async def index():
+    return FileResponse(BASE_DIR / "index.html")
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "bot_enabled": bool(BOT_TOKEN)}
+
+
+@app.get("/api/media/images/{filename}")
+async def serve_generated_image(filename: str):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", filename):
+        raise HTTPException(status_code=400, detail="Noto‘g‘ri fayl nomi")
+    file_path = GENERATED_IMAGES_DIR / filename
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Rasm topilmadi")
+    ext = file_path.suffix.lower()
+    media_type = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "image/jpeg")
+    return FileResponse(file_path, media_type=media_type)
+
+
+@app.post("/api/generate-image")
+async def api_generate_image(req: ImageRequest):
+    logger.info(
+        "[api:/api/generate-image] raw_prompt=%r aspect_ratio=%r style=%r",
+        req.prompt,
+        req.aspect_ratio,
+        req.style,
+    )
+    try:
+        result = await generate_image(req.prompt, aspect_ratio=req.aspect_ratio, style=req.style)
+        saved = save_generated_image(
+            {
+                **result,
+                "style": req.style,
+                "aspect_ratio": req.aspect_ratio or "1:1",
+            }
+        )
+        return {**result, "id": saved["id"], "created_at": saved["created_at"]}
+    except MediaServiceError as exc:
+        logger.warning("[api:/api/generate-image] error=%s", exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@app.get("/api/library")
+async def api_get_library(limit: int = 60):
+    return {"items": list_generated_images(limit=limit)}
+
+
+@app.delete("/api/library/{image_id}")
+async def api_delete_library_item(image_id: int):
+    deleted = delete_generated_image(image_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Rasm topilmadi")
+    return {"deleted": True, "id": image_id}
+
+
+@app.post("/api/generate-video")
+async def api_generate_video(req: VideoRequest):
+    try:
+        return await generate_video(req.prompt, aspect_ratio=req.aspect_ratio, duration=req.duration)
+    except MediaServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@app.get("/api/models")
+async def list_models():
+    now = time.time()
+    if _models_cache["models"] and (now - _models_cache["ts"] < MODELS_CACHE_TTL):
+        return {"models": _models_cache["models"], "source": "cache"}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(OPENROUTER_MODELS_URL)
+            resp.raise_for_status()
+            payload = resp.json()
+
+        raw_models = payload.get("data", [])
+        parsed = []
+        for m in raw_models:
+            mid = str(m.get("id", "")).strip()
+            if not mid:
+                continue
+            parsed.append({
+                "id": mid,
+                "name": str(m.get("name") or mid).strip(),
+                "provider": normalize_provider(mid),
+                "is_free": is_model_free(mid, m.get("pricing")),
+            })
+
+        if parsed:
+            _models_cache["ts"] = now
+            _models_cache["models"] = parsed
+            return {"models": parsed, "source": "openrouter"}
+    except Exception:
+        if _models_cache["models"]:
+            return {"models": _models_cache["models"], "source": "stale_cache"}
+
+    return {"models": [], "source": "unavailable"}
+
+
+@app.post("/api/chat")
+async def chat(req: ChatRequest):
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is not configured in .env")
+
+    model = req.model.strip()
+    if not model:
+        raise HTTPException(status_code=400, detail="Model tanlanmagan")
+
+    if not req.messages:
+        raise HTTPException(status_code=400, detail="Xabarlar ro‘yxati bo‘sh bo‘lishi mumkin emas")
+
+    messages = []
+    for m in req.messages[-MAX_MESSAGES:]:
+        content = m.content.strip()
+        if not content:
+            continue
+        if len(content) > MAX_MESSAGE_CHARS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Xabar uzunligi {MAX_MESSAGE_CHARS} belgidan oshmasligi kerak",
+            )
+        messages.append({"role": m.role, "content": content})
+
+    if not messages:
+        raise HTTPException(status_code=400, detail="Bo‘sh xabar yuborib bo‘lmaydi")
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+    }
+
+    async def stream_response():
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                async with client.stream("POST", OPENROUTER_URL, headers=headers, json=payload) as resp:
+                    if resp.status_code != 200:
+                        error_bytes = await resp.aread()
+                        yield format_openrouter_error(resp.status_code, error_bytes)
+                        return
+
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data: "):
+                            continue
+                        data = line[6:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                            content = (
+                                chunk.get("choices", [{}])[0]
+                                .get("delta", {})
+                                .get("content")
+                            )
+                            if content:
+                                yield content
+                        except (json.JSONDecodeError, IndexError, KeyError, TypeError):
+                            continue
+        except httpx.HTTPError as exc:
+            yield f"\n[Connection error: {exc}]"
+
+    return StreamingResponse(stream_response(), media_type="text/plain; charset=utf-8")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8005"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port)

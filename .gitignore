@@ -1,0 +1,33 @@
+# Muhit o'zgaruvchilari (API kalitlar va tokenlar)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual muhitlar
+.venv/
+venv/
+env/
+
+# Lokal SQLite bazalar va kesh/vaqtinchalik fayllar
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+.bot_polling.lock
+generated_images/
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
