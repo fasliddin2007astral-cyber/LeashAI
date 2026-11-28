@@ -170,8 +170,39 @@ def build_user_memory_prompt(user_key: str | None) -> str:
     return "\n".join(lines)
 
 
+_QUESTION_RE = re.compile(
+    r"(?:\?|\b(?:nima|nimani|nimalarni|nimalar|kim|qayerda|qayerga|qachon|qanday|qanaqa|qaysi|"
+    r"necha|nechta|nega|bormi|bilasanmi|aytchi|eslaysanmi|what|who|where|when|how|which|why|"
+    r"do you|can you|tell me|какой|какая|кто|что|где|когда|почему|как)\b)",
+    re.I,
+)
+_COMMAND_RE = re.compile(
+    r"^(?:rasm\s+(?:chiz|yarat)|video\s+yarat|tarjima\s+qil|kod\s+yoz|yozib\s+ber|"
+    r"chizib\s+ber|tushuntirib\s+ber|draw\s+|generate\s+|translate\s+)",
+    re.I,
+)
+_GREETING_RE = re.compile(
+    r"^(?:salom|assalomu\s+alaykum|va\s+alaykum\s+assalom|qalesan|qalaysiz|yaxshimisiz|"
+    r"hello|hi|hey|good\s+(?:morning|afternoon|evening)|привет|здравствуйте)[!.,\s]*$",
+    re.I,
+)
+
+
+def _is_non_memory_sentence(sentence: str) -> bool:
+    """Return True for questions, commands, or greetings that must never be saved to memory."""
+    s = (sentence or "").strip()
+    if not s or s.startswith("/"):
+        return True
+    if _GREETING_RE.match(s) or _COMMAND_RE.match(s) or _QUESTION_RE.search(s):
+        return True
+    # Uzbek -mi / -chi interrogative endings (e.g. 'bilasanmi', 'ismimmi')
+    if re.search(r"\b\w+(?:mi|chi)[.!]*$", s, re.I) and not re.search(r"\b(ismi|kasbi|yoshi)\b", s, re.I):
+        return True
+    return False
+
+
 def extract_user_memory_fallback(text: str) -> tuple[str | None, list[str]]:
-    """Rule-based Uzbek/English extractor for user name and personal preferences/facts."""
+    """Rule-based Uzbek/English extractor for declarative user facts and preferences only."""
     clean = (text or "").strip()
     if not clean or clean.startswith("/"):
         return None, []
@@ -184,22 +215,29 @@ def extract_user_memory_fallback(text: str) -> tuple[str | None, list[str]]:
         r"(?:my\s+name\s+is|call\s+me)\s+([A-Za-z]{2,30})",
         r"meni\s+([A-Za-zА-Яа-яЎўҚқҒғҲҳO'o'G'g'ʼ']{2,30})\s+deb\s+(?:chaqir|ata)",
     ]
-    for pat in name_patterns:
-        m = re.search(pat, clean, re.I)
-        if m:
-            candidate = m.group(1).strip(".,!?\"' ")
-            if candidate.lower() not in {"nima", "kim", "what", "who", "deb"}:
-                name = candidate[0].upper() + candidate[1:]
-                break
-
     cue_patterns = [
-        r"(?:yaxshi\s+ko['‘’`]?raman|yoqtiraman|qiziqaman|afzal\s+ko['‘’`]?raman|xohlayman)",
-        r"(?:kasbim|ishlayman|o['‘’`]?qiyman|yoshim|yashayman|dasturchiman|talabaman)",
-        r"(?:javob\s+ber|tilida\s+yoz|qisqa\s+yoz|batafsil\s+yoz)",
+        r"(?:yaxshi\s+ko['‘’`]?raman|yoqtiraman|qiziqaman|afzal\s+ko['‘’`]?raman)",
+        r"(?:kasbim\s+\w+|mening\s+kasbim|ishlayman|o['‘’`]?qiyman|yoshim\s+\d+|yashayman|dasturchiman|talabaman)",
+        r"(?:tilida\s+javob\s+ber|qisqa\s+javob\s+ber|batafsil\s+javob\s+ber)",
         r"(?:\bi\s+like\b|\bi\s+love\b|\bi\s+prefer\b|\bi\s+work\s+as\b|\bi\s+am\s+a\b)",
     ]
-    if any(re.search(pat, clean, re.I) for pat in cue_patterns) and "?" not in clean:
-        facts.append(clean[:220])
+
+    for sentence in re.split(r"(?<=[.!?\n])\s+|\n+", clean):
+        sent = sentence.strip()
+        if _is_non_memory_sentence(sent):
+            continue
+
+        if not name:
+            for pat in name_patterns:
+                m = re.search(pat, sent, re.I)
+                if m:
+                    candidate = m.group(1).strip(".,!?\"' ")
+                    if candidate.lower() not in {"nima", "kim", "what", "who", "deb", "qanday"}:
+                        name = candidate[0].upper() + candidate[1:]
+                        break
+
+        if any(re.search(pat, sent, re.I) for pat in cue_patterns):
+            facts.append(sent[:220])
 
     return name, facts
 
@@ -210,9 +248,9 @@ async def _extract_memory_with_llm(user_key: str, text: str) -> None:
     if not api_key or len(text) < 8:
         return
     prompt = (
-        "Extract persistent personal facts about the user from this message (name, interests, profession, "
-        "preferred answer style/language). Ignore questions or temporary tasks. Return ONLY JSON: "
-        '{"name": string|null, "facts": [string, ...]}. If none, return {"name": null, "facts": []}.\n\n'
+        "Extract ONLY explicit persistent personal facts the user stated about themselves (name, profession, "
+        "interests, preferred answer style/language). NEVER extract questions, greetings, or commands. "
+        'Return ONLY JSON: {"name": string|null, "facts": [string, ...]}. If none, return {"name": null, "facts": []}.\n\n'
         f"Message: {text[:400]}"
     )
     try:
@@ -234,7 +272,11 @@ async def _extract_memory_with_llm(user_key: str, text: str) -> None:
             return
         parsed = json.loads(m.group(0))
         llm_name = parsed.get("name") if isinstance(parsed.get("name"), str) else None
-        llm_facts = [str(f).strip() for f in (parsed.get("facts") or []) if isinstance(f, str) and f.strip()]
+        llm_facts = [
+            str(f).strip()
+            for f in (parsed.get("facts") or [])
+            if isinstance(f, str) and f.strip() and not _is_non_memory_sentence(f)
+        ]
         if llm_name or llm_facts:
             append_user_memory(user_key, new_display_name=llm_name, new_facts=llm_facts[:3])
     except Exception:
@@ -245,16 +287,18 @@ def record_user_memory_from_message(user_key: str | None, text: str) -> None:
     """Synchronously save rule-based memory and schedule optional LLM extraction."""
     if not user_key or not text or text.strip().startswith("/"):
         return
+
     name, facts = extract_user_memory_fallback(text)
     if name or facts:
         append_user_memory(user_key, new_display_name=name, new_facts=facts)
 
-    if any(
-        re.search(p, text, re.I)
-        for p in (r"ismim|men\s+|yoqtir|qiziq|afzal|kasb|yosh|tilida|uslub|my\s+name|i\s+like|prefer", )
-    ) and "?" not in text:
+    declarative_parts = [s.strip() for s in re.split(r"(?<=[.!?\n])\s+|\n+", text) if not _is_non_memory_sentence(s)]
+    if declarative_parts and any(
+        re.search(p, " ".join(declarative_parts), re.I)
+        for p in (r"ismim|yoqtir|qiziq|afzal|kasbim|ishlayman|o['‘’`]?qiyman|yoshim|yashayman|tilida|uslub|my\s+name|i\s+like|prefer", )
+    ):
         try:
-            asyncio.get_running_loop().create_task(_extract_memory_with_llm(user_key, text))
+            asyncio.get_running_loop().create_task(_extract_memory_with_llm(user_key, " ".join(declarative_parts)))
         except RuntimeError:
             pass
 
