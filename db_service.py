@@ -81,11 +81,22 @@ def init_db() -> None:
                     telegram_user_id TEXT,
                     username TEXT,
                     first_name TEXT,
+                    display_name TEXT,
+                    memory_notes TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
             )
+            if not is_pg:
+                u_cols = {r["name"] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
+                if "display_name" not in u_cols:
+                    cur.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+                if "memory_notes" not in u_cols:
+                    cur.execute("ALTER TABLE users ADD COLUMN memory_notes TEXT")
+            else:
+                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT")
+                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_notes TEXT")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -210,6 +221,76 @@ def upsert_user(
         cur.execute("SELECT * FROM users WHERE user_key = ?", (user_key,))
         row = cur.fetchone()
         return dict(row)
+
+
+def get_user_profile(user_key: str) -> dict[str, Any] | None:
+    """Return user profile including display_name and memory_notes."""
+    _ensure_db()
+    with _get_conn() as (conn, is_pg):
+        cur = conn.cursor()
+        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", is_pg), (user_key,))
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+
+def update_user_profile(
+    user_key: str,
+    display_name: str | None = None,
+    memory_notes: str | None = None,
+    clear_memory: bool = False,
+) -> dict[str, Any]:
+    """Update user's display_name and/or memory_notes."""
+    upsert_user(user_key)
+    now = _now_iso()
+    with _get_conn() as (conn, is_pg):
+        cur = conn.cursor()
+        if clear_memory:
+            cur.execute(
+                _sql("UPDATE users SET display_name = NULL, memory_notes = NULL, updated_at = ? WHERE user_key = ?", is_pg),
+                (now, user_key),
+            )
+        else:
+            if display_name is not None:
+                clean_name = display_name.strip()[:80] or None
+                cur.execute(
+                    _sql("UPDATE users SET display_name = ?, updated_at = ? WHERE user_key = ?", is_pg),
+                    (clean_name, now, user_key),
+                )
+            if memory_notes is not None:
+                clean_notes = memory_notes.strip()[:1500] or None
+                cur.execute(
+                    _sql("UPDATE users SET memory_notes = ?, updated_at = ? WHERE user_key = ?", is_pg),
+                    (clean_notes, now, user_key),
+                )
+        conn.commit()
+        cur.execute(_sql("SELECT * FROM users WHERE user_key = ?", is_pg), (user_key,))
+        return dict(cur.fetchone())
+
+
+def append_user_memory(
+    user_key: str,
+    new_display_name: str | None = None,
+    new_facts: list[str] | None = None,
+) -> dict[str, Any]:
+    """Merge extracted name and facts into the user's persistent profile."""
+    profile = upsert_user(user_key)
+    existing_notes = (profile.get("memory_notes") or "").strip()
+    existing_lines = [line.strip() for line in existing_notes.splitlines() if line.strip()]
+    seen_lower = {line.lstrip("-• ").strip().lower() for line in existing_lines}
+
+    for fact in new_facts or []:
+        clean_fact = (fact or "").strip().lstrip("-• ").strip()
+        if clean_fact and clean_fact.lower() not in seen_lower:
+            seen_lower.add(clean_fact.lower())
+            existing_lines.append(f"- {clean_fact}")
+
+    merged_notes = "\n".join(existing_lines)[-1500:] if existing_lines else None
+    target_name = new_display_name.strip()[:80] if new_display_name and new_display_name.strip() else None
+    return update_user_profile(
+        user_key,
+        display_name=target_name if target_name is not None else None,
+        memory_notes=merged_notes if new_facts else None,
+    )
 
 
 def list_chat_sessions(user_key: str, limit: int = 50) -> list[dict[str, Any]]:

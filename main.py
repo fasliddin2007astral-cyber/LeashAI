@@ -33,11 +33,13 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from db_service import (
+    append_user_memory,
     delete_chat_session,
     delete_generated_image,
     get_chat_session,
     get_daily_usage,
     get_generated_image,
+    get_user_profile,
     increment_daily_usage,
     init_db,
     list_chat_sessions,
@@ -45,6 +47,7 @@ from db_service import (
     list_user_prompt_history,
     save_chat_session,
     save_generated_image,
+    update_user_profile,
     upsert_user,
 )
 from media_service import (
@@ -137,6 +140,124 @@ def resolve_user_identity(
 
     raise HTTPException(status_code=401, detail="Foydalanuvchi identifikatori topilmadi")
 
+
+def build_user_memory_prompt(user_key: str | None) -> str:
+    """Build a concise system context block from the user's persistent profile and memory."""
+    if not user_key:
+        return ""
+    profile = get_user_profile(user_key)
+    if not profile:
+        return ""
+
+    name = (profile.get("display_name") or profile.get("first_name") or "").strip()
+    username = (profile.get("username") or "").strip()
+    notes = (profile.get("memory_notes") or "").strip()
+    if not name and not username and not notes:
+        return ""
+
+    lines = [
+        "FOYDALANUVCHI XOTIRASI (Persistent User Memory):",
+        f"- Ismi: {name or 'Hali aytilmagan'}",
+    ]
+    if username:
+        lines.append(f"- Username: @{username}")
+    if notes:
+        lines.append(f"- Saqlangan ma'lumotlar va afzalliklar:\n{notes}")
+    lines.append(
+        "Qoida: Agar foydalanuvchi o'z ismini ('ismim nima?') yoki o'zi haqida nimalarni eslab qolganingni so'rasa, "
+        "yuqoridagi saqlangan ma'lumotlarga tayanib aniq va tabiiy javob ber. Agar ism yoki ma'lumot hali saqlanmagan bo'lsa, buni halol ayt."
+    )
+    return "\n".join(lines)
+
+
+def extract_user_memory_fallback(text: str) -> tuple[str | None, list[str]]:
+    """Rule-based Uzbek/English extractor for user name and personal preferences/facts."""
+    clean = (text or "").strip()
+    if not clean or clean.startswith("/"):
+        return None, []
+
+    name: str | None = None
+    facts: list[str] = []
+
+    name_patterns = [
+        r"(?:mening\s+ismim|ismim)\s+([A-Za-zА-Яа-яЎўҚқҒғҲҳO'o'G'g'ʼ']{2,30})",
+        r"(?:my\s+name\s+is|call\s+me)\s+([A-Za-z]{2,30})",
+        r"meni\s+([A-Za-zА-Яа-яЎўҚқҒғҲҳO'o'G'g'ʼ']{2,30})\s+deb\s+(?:chaqir|ata)",
+    ]
+    for pat in name_patterns:
+        m = re.search(pat, clean, re.I)
+        if m:
+            candidate = m.group(1).strip(".,!?\"' ")
+            if candidate.lower() not in {"nima", "kim", "what", "who", "deb"}:
+                name = candidate[0].upper() + candidate[1:]
+                break
+
+    cue_patterns = [
+        r"(?:yaxshi\s+ko['‘’`]?raman|yoqtiraman|qiziqaman|afzal\s+ko['‘’`]?raman|xohlayman)",
+        r"(?:kasbim|ishlayman|o['‘’`]?qiyman|yoshim|yashayman|dasturchiman|talabaman)",
+        r"(?:javob\s+ber|tilida\s+yoz|qisqa\s+yoz|batafsil\s+yoz)",
+        r"(?:\bi\s+like\b|\bi\s+love\b|\bi\s+prefer\b|\bi\s+work\s+as\b|\bi\s+am\s+a\b)",
+    ]
+    if any(re.search(pat, clean, re.I) for pat in cue_patterns) and "?" not in clean:
+        facts.append(clean[:220])
+
+    return name, facts
+
+
+async def _extract_memory_with_llm(user_key: str, text: str) -> None:
+    """Best-effort async LLM fact extraction for richer memory notes."""
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key or len(text) < 8:
+        return
+    prompt = (
+        "Extract persistent personal facts about the user from this message (name, interests, profession, "
+        "preferred answer style/language). Ignore questions or temporary tasks. Return ONLY JSON: "
+        '{"name": string|null, "facts": [string, ...]}. If none, return {"name": null, "facts": []}.\n\n'
+        f"Message: {text[:400]}"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(
+                OPENROUTER_URL,
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": "google/gemma-4-26b-a4b-it:free",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False,
+                },
+            )
+        if resp.status_code != 200:
+            return
+        raw = (resp.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if not m:
+            return
+        parsed = json.loads(m.group(0))
+        llm_name = parsed.get("name") if isinstance(parsed.get("name"), str) else None
+        llm_facts = [str(f).strip() for f in (parsed.get("facts") or []) if isinstance(f, str) and f.strip()]
+        if llm_name or llm_facts:
+            append_user_memory(user_key, new_display_name=llm_name, new_facts=llm_facts[:3])
+    except Exception:
+        pass
+
+
+def record_user_memory_from_message(user_key: str | None, text: str) -> None:
+    """Synchronously save rule-based memory and schedule optional LLM extraction."""
+    if not user_key or not text or text.strip().startswith("/"):
+        return
+    name, facts = extract_user_memory_fallback(text)
+    if name or facts:
+        append_user_memory(user_key, new_display_name=name, new_facts=facts)
+
+    if any(
+        re.search(p, text, re.I)
+        for p in (r"ismim|men\s+|yoqtir|qiziq|afzal|kasb|yosh|tilida|uslub|my\s+name|i\s+like|prefer", )
+    ) and "?" not in text:
+        try:
+            asyncio.get_running_loop().create_task(_extract_memory_with_llm(user_key, text))
+        except RuntimeError:
+            pass
+
 BOT_MODELS = [
     ("auto", "Avto (Aqlli tanlov)"),
     ("google/gemma-4-31b-it:free", "Gemma 4 31B (free)"),
@@ -171,39 +292,54 @@ async def tg_api(client: httpx.AsyncClient, method: str, payload: dict) -> dict:
     return resp.json()
 
 
-async def send_tg_photo(client: httpx.AsyncClient, chat_id: int, image_source: str, caption: str = "") -> None:
-    if not BOT_TOKEN:
-        return
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+async def prepare_image_bytes(client: httpx.AsyncClient, image_source: str) -> tuple[str, bytes, str]:
+    """Load real image bytes from local disk, data URI, or remote URL for multipart upload."""
     if os.path.isfile(image_source):
         ext = Path(image_source).suffix.lower()
-        mime = {".png": "image/png", ".webp": "image/webp"}.get(ext, "image/jpeg")
+        mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "image/jpeg")
         with open(image_source, "rb") as fh:
-            raw_bytes = fh.read()
-        await client.post(
-            url,
-            data={"chat_id": str(chat_id), "caption": caption[:1024]},
-            files={"photo": (Path(image_source).name, raw_bytes, mime)},
-            timeout=45.0,
-        )
-        return
+            return Path(image_source).name, fh.read(), mime
+
     if image_source.startswith("data:image/"):
         header, b64_data = image_source.split(",", 1)
         mime = header.split(";")[0].replace("data:", "") or "image/png"
         ext = mime.split("/")[-1].replace("jpeg", "jpg")
-        raw_bytes = base64.b64decode(b64_data)
-        await client.post(
-            url,
-            data={"chat_id": str(chat_id), "caption": caption[:1024]},
-            files={"photo": (f"image.{ext}", raw_bytes, mime)},
-            timeout=45.0,
-        )
+        return f"leashai_image.{ext}", base64.b64decode(b64_data), mime
+
+    if image_source.startswith("http://") or image_source.startswith("https://"):
+        resp = await client.get(image_source, follow_redirects=True, timeout=30.0)
+        if resp.status_code != 200 or not resp.content:
+            raise ValueError(f"Rasmni URL dan yuklab bo'lmadi (HTTP {resp.status_code})")
+        ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        mime = ctype if ctype.startswith("image/") else "image/jpeg"
+        ext = {"image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(mime, "jpg")
+        return f"leashai_image.{ext}", resp.content, mime
+
+    raise ValueError("Rasm fayli topilmadi")
+
+
+async def send_tg_photo(client: httpx.AsyncClient, chat_id: int, image_source: str, caption: str = "") -> None:
+    if not BOT_TOKEN:
         return
-    await client.post(
-        url,
-        json={"chat_id": chat_id, "photo": image_source, "caption": caption[:1024]},
+    filename, raw_bytes, mime = await prepare_image_bytes(client, image_source)
+    photo_url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+    resp = await client.post(
+        photo_url,
+        data={"chat_id": str(chat_id), "caption": caption[:1024]},
+        files={"photo": (filename, raw_bytes, mime)},
         timeout=45.0,
     )
+    ok = resp.status_code == 200 and resp.json().get("ok") is True
+    if not ok:
+        doc_url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument"
+        doc_resp = await client.post(
+            doc_url,
+            data={"chat_id": str(chat_id), "caption": caption[:1024]},
+            files={"document": (filename, raw_bytes, mime)},
+            timeout=45.0,
+        )
+        if doc_resp.status_code != 200 or doc_resp.json().get("ok") is not True:
+            raise RuntimeError(f"Telegram API xatosi: {doc_resp.text[:160]}")
 
 
 async def send_tg_chunks(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
@@ -385,11 +521,27 @@ async def handle_bot_update(client: httpx.AsyncClient, update: dict) -> None:
         return
 
     if text:
+        tg_from = msg.get("from") or {}
+        tg_user_key = f"tg:{user_id}"
+        upsert_user(
+            tg_user_key,
+            telegram_user_id=user_id,
+            username=tg_from.get("username"),
+            first_name=tg_from.get("first_name"),
+        )
+        record_user_memory_from_message(tg_user_key, text)
+        memory_prompt = build_user_memory_prompt(tg_user_key)
+
         await tg_api(client, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
         session["history"].append({"role": "user", "content": text})
         session["history"] = session["history"][-20:]
         model = resolve_bot_model(session["model"], text, has_image=False)
-        reply = await ask_openrouter_once(client, model, session["history"])
+        bot_messages = (
+            [{"role": "system", "content": memory_prompt}, *session["history"]]
+            if memory_prompt
+            else session["history"]
+        )
+        reply = await ask_openrouter_once(client, model, bot_messages)
         session["history"].append({"role": "assistant", "content": reply})
         session["history"] = session["history"][-20:]
         await send_tg_chunks(client, chat_id, reply)
@@ -598,6 +750,12 @@ class ChatSessionUpsertRequest(BaseModel):
     messages: list[ChatSessionMessage] | None = None
 
 
+class ProfileUpdateRequest(BaseModel):
+    display_name: str | None = None
+    memory_notes: str | None = None
+    clear_memory: bool = False
+
+
 def format_openrouter_error(status_code: int, body_bytes: bytes) -> str:
     if status_code == 429:
         return "Error (429): Model vaqtincha band, boshqa :free model tanlab ko‘ring."
@@ -801,6 +959,31 @@ async def api_delete_chat(chat_id: str, request: Request):
     return {"deleted": True, "id": chat_id}
 
 
+@app.get("/api/profile")
+async def api_get_profile(request: Request):
+    user_key, _ = resolve_user_identity(request)
+    return {"profile": get_user_profile(user_key)}
+
+
+@app.put("/api/profile")
+async def api_update_profile(req: ProfileUpdateRequest, request: Request):
+    user_key, _ = resolve_user_identity(request)
+    updated = update_user_profile(
+        user_key,
+        display_name=req.display_name,
+        memory_notes=req.memory_notes,
+        clear_memory=req.clear_memory,
+    )
+    return {"profile": updated}
+
+
+@app.delete("/api/profile/memory")
+async def api_clear_profile_memory(request: Request):
+    user_key, _ = resolve_user_identity(request)
+    updated = update_user_profile(user_key, clear_memory=True)
+    return {"profile": updated}
+
+
 @app.post("/api/generate-video")
 async def api_generate_video(req: VideoRequest):
     try:
@@ -846,7 +1029,7 @@ async def list_models():
 
 
 @app.post("/api/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, request: Request):
     api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY is not configured in .env")
@@ -857,6 +1040,13 @@ async def chat(req: ChatRequest):
 
     if not req.messages:
         raise HTTPException(status_code=400, detail="Xabarlar ro‘yxati bo‘sh bo‘lishi mumkin emas")
+
+    user_key: str | None = None
+    try:
+        user_key, _ = resolve_user_identity(request)
+    except HTTPException as exc:
+        if request.headers.get("X-Telegram-Init-Data"):
+            raise exc
 
     messages = []
     for m in req.messages[-MAX_MESSAGES:]:
@@ -872,6 +1062,17 @@ async def chat(req: ChatRequest):
 
     if not messages:
         raise HTTPException(status_code=400, detail="Bo‘sh xabar yuborib bo‘lmaydi")
+
+    last_user_msg = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+    if user_key and last_user_msg:
+        record_user_memory_from_message(user_key, last_user_msg)
+
+    memory_prompt = build_user_memory_prompt(user_key)
+    if memory_prompt:
+        if messages[0]["role"] == "system":
+            messages[0] = {"role": "system", "content": f"{messages[0]['content']}\n\n{memory_prompt}"}
+        else:
+            messages.insert(0, {"role": "system", "content": memory_prompt})
 
     headers = {
         "Authorization": f"Bearer {api_key}",

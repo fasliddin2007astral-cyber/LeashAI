@@ -274,14 +274,24 @@
             </svg>
           </button>
         </div>
-        <button
-          id="libraryBtn"
-          type="button"
-          class="w-full bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white text-xs font-medium rounded-xl px-3 py-2 flex items-center justify-center gap-2 active:scale-[0.98] interactive"
-        >
-          <span class="w-1.5 h-1.5 rounded-full bg-[#0EA5E9]"></span>
-          <span>Library (Yaratilgan rasmlar)</span>
-        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            id="libraryBtn"
+            type="button"
+            class="bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white text-xs font-medium rounded-xl px-2.5 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] interactive"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-[#0EA5E9]"></span>
+            <span>Library</span>
+          </button>
+          <button
+            id="memoryBtn"
+            type="button"
+            class="bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-[rgba(14,165,233,0.45)] text-[#CBD5E1] hover:text-white text-xs font-medium rounded-xl px-2.5 py-2 flex items-center justify-center gap-1.5 active:scale-[0.98] interactive"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>
+            <span>Xotira</span>
+          </button>
+        </div>
       </div>
 
       <div class="px-3.5 pt-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
@@ -321,6 +331,69 @@
         </div>
       </div>
     </aside>
+  </div>
+
+  <!-- User Memory / Profile Modal -->
+  <div
+    id="memoryModal"
+    class="fixed inset-0 z-40 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+    aria-hidden="true"
+  >
+    <div class="w-full max-w-md bg-[#0A0F17]/95 backdrop-blur-xl border border-[rgba(255,255,255,0.10)] rounded-2xl overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[rgba(255,255,255,0.08)]">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#38BDF8]"></span>
+          <h2 class="text-sm font-semibold text-[#F8FAFC]">Profil va AI Xotirasi</h2>
+        </div>
+        <button
+          id="closeMemoryBtn"
+          type="button"
+          aria-label="Yopish"
+          class="w-7 h-7 rounded-lg lix-card text-[#94A3B8] hover:text-[#F8FAFC] hover:border-[rgba(14,165,233,0.45)] flex items-center justify-center text-sm interactive"
+        >
+          ✕
+        </button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div>
+          <label for="memoryNameInput" class="block text-[11px] font-medium text-[#CBD5E1] mb-1">Ismingiz</label>
+          <input
+            id="memoryNameInput"
+            type="text"
+            placeholder="Masalan: Fasliddin"
+            class="w-full bg-[#0D141E] border border-[rgba(255,255,255,0.08)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-xs rounded-xl px-3 py-2 focus:outline-none interactive"
+          />
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="memoryNotesInput" class="text-[11px] font-medium text-[#CBD5E1]">Saqlangan ma'lumotlar va afzalliklar</label>
+            <span id="memoryStatus" class="text-[10px] text-[#38BDF8] hidden">Saqlandi!</span>
+          </div>
+          <textarea
+            id="memoryNotesInput"
+            rows="4"
+            placeholder="AI siz haqingizda eslab qolgan ma'lumotlar (qiziqishlar, kasb, javob uslubi)..."
+            class="w-full resize-none bg-[#0D141E] border border-[rgba(255,255,255,0.08)] focus:border-[#0EA5E9] text-[#F8FAFC] placeholder-[#64748B] text-xs rounded-xl p-2.5 focus:outline-none interactive"
+          ></textarea>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <button
+            id="saveMemoryBtn"
+            type="button"
+            class="flex-1 bg-[#0EA5E9] hover:bg-[#38BDF8] text-white text-xs font-medium rounded-xl py-2 active:scale-[0.98] interactive"
+          >
+            Saqlash
+          </button>
+          <button
+            id="clearMemoryBtn"
+            type="button"
+            class="bg-[#0D141E] border border-[rgba(255,255,255,0.08)] hover:border-red-400/40 text-[#94A3B8] hover:text-red-400 text-xs font-medium rounded-xl px-3.5 py-2 active:scale-[0.98] interactive"
+          >
+            Tozalash
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Library (Gallery) Modal -->
@@ -382,13 +455,27 @@
         class="max-h-[65vh] max-w-full rounded-2xl object-contain border border-[rgba(255,255,255,0.12)] shadow-2xl"
       />
       <div id="lightboxMeta" class="hidden w-full max-w-xl bg-[#0D141E]/95 border border-[rgba(255,255,255,0.10)] rounded-xl p-3 text-xs space-y-1"></div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center justify-center gap-2">
         <button
           id="lightboxUsePromptBtn"
           type="button"
           class="hidden items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl lix-card hover:border-[#0EA5E9] text-[#F8FAFC] active:scale-[0.98] interactive"
         >
           Use Prompt
+        </button>
+        <button
+          id="lightboxShareBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl lix-card hover:border-[#0EA5E9] text-[#F8FAFC] active:scale-[0.98] interactive"
+        >
+          Ulashish
+        </button>
+        <button
+          id="lightboxTgSendBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 text-xs font-medium px-4 py-2 rounded-xl bg-[#0D141E] border border-[rgba(14,165,233,0.35)] hover:border-[#0EA5E9] text-[#38BDF8] hover:text-white active:scale-[0.98] interactive"
+        >
+          Botga yuborish
         </button>
         <button
           id="lightboxDownloadBtn"
@@ -1428,6 +1515,7 @@
         try {
           await fetch(`${API_BASE}/api/chats/${encodeURIComponent(chat.id)}`, {
             method: "PUT",
+            keepalive: true,
             headers: { "Content-Type": "application/json", ...getAuthHeaders() },
             body: JSON.stringify({
               id: chat.id,
@@ -1440,7 +1528,7 @@
         } catch {
           // Ignore offline sync errors; local cache preserves messages
         }
-      }, 250);
+      }, 150);
     }
 
     async function syncChatsFromServer() {
@@ -1601,6 +1689,104 @@
       }
       showSystemPromptStatus("Tozalandi");
     });
+
+    const memoryBtn = document.getElementById("memoryBtn");
+    const memoryModal = document.getElementById("memoryModal");
+    const closeMemoryBtn = document.getElementById("closeMemoryBtn");
+    const memoryNameInput = document.getElementById("memoryNameInput");
+    const memoryNotesInput = document.getElementById("memoryNotesInput");
+    const saveMemoryBtn = document.getElementById("saveMemoryBtn");
+    const clearMemoryBtn = document.getElementById("clearMemoryBtn");
+    const memoryStatus = document.getElementById("memoryStatus");
+
+    function showMemoryStatus(text) {
+      if (!memoryStatus) return;
+      memoryStatus.textContent = text;
+      memoryStatus.classList.remove("hidden");
+      setTimeout(() => memoryStatus.classList.add("hidden"), 1800);
+    }
+
+    async function loadUserProfileMemory() {
+      try {
+        const res = await fetch(`${API_BASE}/api/profile`, { headers: getAuthHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const p = data.profile || {};
+        if (memoryNameInput) memoryNameInput.value = p.display_name || p.first_name || "";
+        if (memoryNotesInput) memoryNotesInput.value = p.memory_notes || "";
+        if (drawerUserName && (p.display_name || p.first_name)) {
+          drawerUserName.textContent = p.display_name || p.first_name;
+        }
+      } catch {
+        // Ignore offline errors
+      }
+    }
+
+    function openMemoryModal() {
+      triggerHaptic("light");
+      closeChatsModal();
+      memoryModal.classList.remove("hidden");
+      memoryModal.classList.add("flex");
+      memoryModal.setAttribute("aria-hidden", "false");
+      loadUserProfileMemory();
+    }
+
+    function closeMemoryModal() {
+      if (!memoryModal || memoryModal.classList.contains("hidden")) return;
+      memoryModal.classList.add("hidden");
+      memoryModal.classList.remove("flex");
+      memoryModal.setAttribute("aria-hidden", "true");
+    }
+
+    if (memoryBtn) memoryBtn.addEventListener("click", openMemoryModal);
+    if (closeMemoryBtn) closeMemoryBtn.addEventListener("click", closeMemoryModal);
+    if (memoryModal) {
+      memoryModal.addEventListener("click", (e) => {
+        if (e.target === memoryModal) closeMemoryModal();
+      });
+    }
+    if (saveMemoryBtn) {
+      saveMemoryBtn.addEventListener("click", async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/profile`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+            body: JSON.stringify({
+              display_name: memoryNameInput?.value || "",
+              memory_notes: memoryNotesInput?.value || "",
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const p = data.profile || {};
+            if (drawerUserName && (p.display_name || p.first_name)) {
+              drawerUserName.textContent = p.display_name || p.first_name;
+            }
+            showMemoryStatus("Saqlandi!");
+          }
+        } catch {
+          showMemoryStatus("Xatolik");
+        }
+      });
+    }
+    if (clearMemoryBtn) {
+      clearMemoryBtn.addEventListener("click", async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/profile/memory`, {
+            method: "DELETE",
+            headers: getAuthHeaders(),
+          });
+          if (res.ok) {
+            if (memoryNameInput) memoryNameInput.value = "";
+            if (memoryNotesInput) memoryNotesInput.value = "";
+            showMemoryStatus("Tozalandi");
+          }
+        } catch {
+          showMemoryStatus("Xatolik");
+        }
+      });
+    }
+    loadUserProfileMemory();
 
     function exportChatMarkdown(chat) {
       if (!chat) return;
@@ -2412,6 +2598,8 @@
     const lightboxUsePromptBtn = document.getElementById("lightboxUsePromptBtn");
     const closeLightboxBtn = document.getElementById("closeLightboxBtn");
     const lightboxDownloadBtn = document.getElementById("lightboxDownloadBtn");
+    const lightboxShareBtn = document.getElementById("lightboxShareBtn");
+    const lightboxTgSendBtn = document.getElementById("lightboxTgSendBtn");
     const libraryBtn = document.getElementById("libraryBtn");
     const libraryModal = document.getElementById("libraryModal");
     const closeLibraryBtn = document.getElementById("closeLibraryBtn");
@@ -2476,11 +2664,62 @@
         closeLibraryModal();
       }
     });
+    async function shareRealImageFile(imageUrl, filename, btnEl) {
+      const originalHtml = btnEl ? btnEl.innerHTML : "";
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = "Tayyorlanmoqda...";
+      }
+      try {
+        const res = await fetch(imageUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const mime = blob.type && blob.type.startsWith("image/") ? blob.type : "image/png";
+        const ext = mime === "image/jpeg" ? "jpg" : mime.split("/")[1] || "png";
+        const file = new File([blob], filename || `leashai-image.${ext}`, { type: mime });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          await navigator.share({ files: [file], title: "LeashAI" });
+          triggerHaptic("light");
+          if (btnEl) btnEl.textContent = "Ulashildi ✓";
+        } else {
+          await downloadMedia(imageUrl, filename || `leashai-image.${ext}`, btnEl);
+          if (btnEl) btnEl.textContent = "Rasm yuklandi ✓";
+        }
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          await downloadMedia(imageUrl, filename || "leashai-image.png", btnEl);
+        }
+      } finally {
+        if (btnEl) {
+          setTimeout(() => {
+            btnEl.innerHTML = originalHtml;
+            btnEl.disabled = false;
+          }, 1800);
+        }
+      }
+    }
+
     lightboxDownloadBtn.addEventListener("click", () => {
       if (lightboxCurrentUrl) {
         downloadMedia(lightboxCurrentUrl, lightboxCurrentFilename, lightboxDownloadBtn);
       }
     });
+    if (lightboxShareBtn) {
+      lightboxShareBtn.addEventListener("click", () => {
+        if (lightboxCurrentUrl) {
+          shareRealImageFile(lightboxCurrentUrl, lightboxCurrentFilename, lightboxShareBtn);
+        }
+      });
+    }
+    if (lightboxTgSendBtn) {
+      lightboxTgSendBtn.addEventListener("click", () => {
+        if (lightboxCurrentUrl) {
+          const cap = lightboxCurrentItem?.raw_prompt ? `✦ ${lightboxCurrentItem.raw_prompt}` : "✦ LeashAI";
+          sendImageToTelegramBot(lightboxCurrentItem?.id || null, lightboxCurrentUrl, cap, lightboxTgSendBtn);
+        }
+      });
+    }
     lightboxUsePromptBtn.addEventListener("click", () => {
       if (lightboxCurrentItem) {
         useLibraryPrompt(lightboxCurrentItem);
@@ -2703,7 +2942,19 @@
             }
           });
 
+          const shareCardBtn = document.createElement("button");
+          shareCardBtn.type = "button";
+          shareCardBtn.title = "Rasm faylini ulashish";
+          shareCardBtn.ariaLabel = "Rasm faylini ulashish";
+          shareCardBtn.className =
+            "shrink-0 w-7 h-7 rounded-lg bg-[#111A26] border border-[rgba(255,255,255,0.08)] text-[#CBD5E1] hover:text-white hover:border-[#0EA5E9] flex items-center justify-center interactive";
+          shareCardBtn.innerHTML = SVG_SHARE;
+          shareCardBtn.addEventListener("click", () => {
+            shareRealImageFile(fullUrl, filename, shareCardBtn);
+          });
+
           actions.appendChild(dlBtn);
+          actions.appendChild(shareCardBtn);
           actions.appendChild(delBtn);
           body.appendChild(metaWrap);
           body.appendChild(actions);
@@ -2913,6 +3164,16 @@
       dlBtn.classList.remove("mt-2");
       actionRow.appendChild(dlBtn);
 
+      const shareImgBtn = document.createElement("button");
+      shareImgBtn.type = "button";
+      shareImgBtn.className =
+        "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[#0D141E] border border-[rgba(255,255,255,0.10)] hover:border-[#0EA5E9] text-[#CBD5E1] hover:text-white active:scale-[0.98] interactive";
+      shareImgBtn.textContent = "Ulashish";
+      shareImgBtn.addEventListener("click", () => {
+        shareRealImageFile(fullImageUrl, filename, shareImgBtn);
+      });
+      actionRow.appendChild(shareImgBtn);
+
       const tgSendBtn = document.createElement("button");
       tgSendBtn.type = "button";
       tgSendBtn.className =
@@ -3097,6 +3358,12 @@
     fetchAllModels();
     loadMessages();
 
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) {
+        loadMessages();
+      }
+    });
+
     function buildApiMessages() {
       const recent = systemPromptText.trim() ? messages.slice(-19) : messages.slice(-20);
       if (systemPromptText.trim()) {
@@ -3126,7 +3393,7 @@
       try {
         const res = await fetch(`${API_BASE}/api/chat`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           body: JSON.stringify({
             messages: buildApiMessages(),
             model: effectiveModel,
